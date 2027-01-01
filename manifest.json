@@ -1,0 +1,18 @@
+{
+  "name": "AI Deck",
+  "short_name": "AI Deck",
+  "description": "Local AI quota monitor, PC hardware stats, and one-tap shortcut deck",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#101114",
+  "theme_color": "#101114",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

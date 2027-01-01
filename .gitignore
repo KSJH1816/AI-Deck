@@ -1,0 +1,11 @@
+node_modules/
+designs/
+DeckAction.exe
+AI-Deck-Tray.exe
+*.png
+!docs/images/*.png
+*.tmp
+*.log
+Thumbs.db
+.DS_Store
+

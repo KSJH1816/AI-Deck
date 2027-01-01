@@ -1,0 +1,42 @@
+{
+  "name": "ai-deck",
+  "version": "0.2.0",
+  "description": "Local AI quota monitor (Codex, Antigravity, Claude Code), PC hardware & temperature dashboard, and one-tap shortcut deck for phones, foldables, and tablets.",
+  "main": "server.js",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "open": "node server.js --open",
+    "tray": "AI-Deck.cmd",
+    "test": "node --test test.js",
+    "smoke": "node smoke.js"
+  },
+  "keywords": [
+    "ai",
+    "dashboard",
+    "stream-deck",
+    "codex",
+    "antigravity",
+    "claude-code",
+    "windows",
+    "pwa",
+    "hardware-monitor"
+  ],
+  "type": "commonjs",
+  "dependencies": {
+    "lucide-static": "^1.98.0",
+    "qrcode": "^1.5.4",
+    "selfsigned": "^5.5.0"
+  },
+  "devDependencies": {
+    "jsqr": "^1.4.0",
+    "playwright": "^1.66.1",
+    "pngjs": "^7.0.0"
+  },
+  "optionalDependencies": {
+    "node-pty": "^1.1.0"
+  }
+}
