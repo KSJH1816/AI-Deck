@@ -98,6 +98,8 @@ npm run smoke
 
 ---
 
-## License
+## License & Trademarks
 
-[MIT](LICENSE)
+- Licensed under the [MIT License](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for open-source dependency and bundled runtime notices.
+- **Unsigned Open-Source Builds**: Pre-built Windows binaries in GitHub Releases are not EV code-signed, so Windows SmartScreen may show a one-time warning (`More info → Run anyway`). You can always inspect the source and compile locally with `AI-Deck.cmd`.
+- **Trademarks**: AI Deck is an independent open-source project and is not affiliated with or endorsed by Corsair/Elgato (Stream Deck®), Microsoft, OpenAI, Google, Anthropic, or any other third-party service. All product names, logos, and trademarks belong to their respective owners and are used strictly for shortcut identification.

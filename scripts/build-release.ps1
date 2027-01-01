@@ -27,7 +27,7 @@ $files = @(
   'server.js','usage.js','sysmon.js','pairing.js','shortcuts.js','brand-icons.js',
   'agy-tier.js','claude-statusline.js','claude-notify.js',
   'index.html','ui.js','ui.css','manifest.json','icon.svg',
-  'package.json','package-lock.json','README.md','LICENSE','SECURITY.md'
+  'package.json','package-lock.json','README.md','LICENSE','SECURITY.md','THIRD_PARTY_NOTICES.md'
 )
 foreach ($f in $files) {
   Copy-Item (Join-Path $root $f) (Join-Path $stage $f) -Force
@@ -46,6 +46,8 @@ if ($BundleNode) {
   $rtDir = Join-Path $stage 'runtime'
   New-Item -ItemType Directory -Path $rtDir -Force | Out-Null
   Copy-Item $nodePath (Join-Path $rtDir 'node.exe') -Force
+  $nodeLic = Join-Path (Split-Path -Parent $nodePath) 'LICENSE'
+  if (Test-Path $nodeLic) { Copy-Item $nodeLic (Join-Path $rtDir 'NODE-LICENSE.txt') -Force }
   Write-Host "Bundled portable runtime\node.exe from $nodePath"
 }
 
