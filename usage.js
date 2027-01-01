@@ -69,6 +69,7 @@ function profilesRoot(){return storeDir?path.join(storeDir,'codex-profiles'):nul
 function agyCacheFile(){return storeDir?path.join(storeDir,'agy-cache.json'):null}
 function settingsFile(){return storeDir?path.join(storeDir,'settings.json'):null}
 function plansFile(){return storeDir?path.join(storeDir,'ai-plans.json'):null}
+function historyFile(){return storeDir?path.join(storeDir,'usage-history.json'):null}
 function legacyClaudeFile(){return storeDir?path.join(storeDir,'claude-plan.json'):null}
 
 function setRefreshInterval(sec){
@@ -88,6 +89,54 @@ let agyState={activeKey:null,start:0,busy:false,error:false,time:undefined,fallb
 let manualPlans={}
 let copilotState={start:0,busy:false,error:false,time:undefined,data:null,installed:false}
 let localScan={start:0,cursor:null,geminiCli:null,windsurf:null}
+let usageHistory={}
+let updateCb=null
+function onUpdate(fn){updateCb=typeof fn==='function'?fn:null}
+function notifyChange(){try{if(updateCb)updateCb()}catch{}}
+
+function saveHistory(){
+ const file=historyFile()
+ if(file)writeJsonAtomic(file,usageHistory)
+}
+function recordHistoryPoint(key,left,now=Date.now()){
+ if(typeof key!=='string'||!Number.isFinite(left))return false
+ const val=Math.max(0,Math.min(100,Math.round(left*10)/10))
+ const list=Array.isArray(usageHistory[key])?usageHistory[key]:[]
+ const cutoff=now-7*86400000
+ const pruned=list.filter(pt=>Array.isArray(pt)&&pt.length===2&&pt[0]>=cutoff&&Number.isFinite(pt[1]))
+ const last=pruned[pruned.length-1]
+ if(last&&now-last[0]<120000&&Math.abs(last[1]-val)<1)return false
+ pruned.push([now,val])
+ usageHistory[key]=pruned.slice(-168)
+ saveHistory()
+ return true
+}
+function analyzeHistory(key,currentLeft,resetMs=null,now=Date.now()){
+ const list=Array.isArray(usageHistory[key])?usageHistory[key]:[]
+ const spark=list.slice(-20).map(pt=>Math.round(pt[1]))
+ if(!Number.isFinite(currentLeft)||currentLeft<=0||list.length<2)return {spark,burnPerHour:null,etaMs:null}
+ const minTime=now-6*3600000
+ let earliest=list[list.length-1]
+ let prevVal=earliest[1]
+ for(let i=list.length-2;i>=0;i--){
+  const [t,v]=list[i]
+  if(t<minTime)break
+  if(v<prevVal-5)break
+  earliest=list[i]
+  prevVal=v
+ }
+ const latest=list[list.length-1]
+ const dtMs=latest[0]-earliest[0]
+ const drop=earliest[1]-currentLeft
+ if(dtMs<180000||drop<2)return {spark,burnPerHour:null,etaMs:null}
+ const burnPerHour=Number((drop/(dtMs/3600000)).toFixed(1))
+ if(burnPerHour<=0.2)return {spark,burnPerHour:null,etaMs:null}
+ const etaMs=Math.round((currentLeft/burnPerHour)*3600000)
+ if(Number.isFinite(resetMs)&&resetMs>now&&now+etaMs>=resetMs){
+  return {spark,burnPerHour,etaMs:null}
+ }
+ return {spark,burnPerHour,etaMs:Math.min(etaMs,7*86400000)}
+}
 
 function saveCodexProfiles(){
  const file=profilesFile()
@@ -141,7 +190,12 @@ function init(homeDir){
  manualPlans={}
  copilotState={start:0,busy:false,error:false,time:undefined,data:null,installed:false}
  localScan={start:0,cursor:null,geminiCli:null,windsurf:null}
+ usageHistory={}
  if(!storeDir)return
+ try{
+  const saved=JSON.parse(fs.readFileSync(historyFile(),'utf8'))
+  if(saved&&typeof saved==='object')usageHistory=saved
+ }catch{}
  try{
   const saved=JSON.parse(fs.readFileSync(settingsFile(),'utf8'))
   if(REFRESH_OPTIONS.includes(Number(saved?.refreshSec)))refreshSec=Number(saved.refreshSec)
@@ -219,11 +273,16 @@ function recordAgySnapshot({account,plan,cards,time=Date.now(),live=true}){
   if(live)agyState.activeKey=key
   agyCache.accounts[key]={account:addr,plan:planName(plan),time,cards:cleanCards}
   if(!agyCache.order.includes(key))agyCache.order.push(key)
+  if(planTier(plan)!=='free'){
+   for(const c of cleanCards){
+    if(c.limits[0])recordHistoryPoint('agy:'+key+':'+c.title,c.limits[0].left,time)
+   }
+  }
   saveAgyCache()
  }else if(live){
   agyState.fallbackCards=cleanCards.map(c=>({...c,plan:planName(plan),account:null}))
  }
- if(live){agyState.time=time;agyState.error=false}
+ if(live){agyState.time=time;agyState.error=false;notifyChange()}
  return true
 }
 
@@ -238,6 +297,10 @@ function refreshCodexSource(s,force=false){
   Object.assign(s,{cards,time:Date.now(),error:false,authRequired:false})
   if(discovered)s.savedAccount=discovered
   if(changed)saveCodexProfiles()
+  if(planTier(cards[0]?.plan)!=='free'&&cards[0]?.limits?.[0]){
+   recordHistoryPoint('codex:'+s.id,cards[0].limits[0].left,s.time)
+  }
+  notifyChange()
  }).catch(err=>{
   s.error=true
   s.authRequired=!!err?.authRequired
@@ -262,6 +325,10 @@ function refreshCopilot(force=false){
   copilotState.data=res
   copilotState.time=Date.now()
   copilotState.error=false
+  if(planTier(res.plan)!=='free'&&res.limits?.[0]){
+   recordHistoryPoint('platform:copilot',res.limits[0].left,copilotState.time)
+  }
+  notifyChange()
  }).catch(()=>{copilotState.error=true}).finally(()=>{copilotState.busy=false})
 }
 function refreshLocalTools(force=false){
@@ -309,17 +376,21 @@ function buildCodexEntry(s,local){
   time:s.time,
   error:s.error,
   busy:s.busy,
-  cards:s.cards.map(c=>applyTierPolicy({
-   ...c,
-   icon:'chatapp',
-   account:accountLabel(c.account||s.savedAccount,local),
-   label:s.label,
-   time:s.time,
-   error:s.error,
-   busy:s.busy,
-   authRequired:s.authRequired,
-   cached:false
-  }))
+  cards:s.cards.map(c=>{
+   const enriched=applyTierPolicy({
+    ...c,
+    icon:'chatapp',
+    account:accountLabel(c.account||s.savedAccount,local),
+    label:s.label,
+    time:s.time,
+    error:s.error,
+    busy:s.busy,
+    authRequired:s.authRequired,
+    cached:false
+   })
+   const stats=!enriched.isFree&&enriched.limits[0]?analyzeHistory('codex:'+s.id,enriched.limits[0].left,enriched.limits[0].reset):{spark:[],burnPerHour:null,etaMs:null}
+   return {...enriched,...stats}
+  })
  }
 }
 function buildAgyEntries(local){
@@ -371,17 +442,21 @@ function buildAgyEntries(local){
    time:entry.time,
    error,
    busy,
-   cards:entry.cards.map(c=>applyTierPolicy({
-    ...c,
-    icon:c.title==='Gemini'?'gemini':'claude',
-    account:masked,
-    plan:entry.plan||null,
-    label,
-    time:entry.time,
-    error,
-    busy,
-    cached
-   }))
+   cards:entry.cards.map(c=>{
+    const enriched=applyTierPolicy({
+     ...c,
+     icon:c.title==='Gemini'?'gemini':'claude',
+     account:masked,
+     plan:entry.plan||null,
+     label,
+     time:entry.time,
+     error,
+     busy,
+     cached
+    })
+    const stats=!enriched.isFree&&enriched.limits[0]?analyzeHistory('agy:'+key+':'+c.title,enriched.limits[0].left,enriched.limits[0].reset):{spark:[],burnPerHour:null,etaMs:null}
+    return {...enriched,...stats}
+   })
   }
  })
 }
@@ -454,7 +529,11 @@ function buildPlatforms(local){
    cached:false,
    limits
   })
-  return card
+  if(!card.isFree&&card.limits[0]&&meta.id==='claude'){
+   recordHistoryPoint('platform:claude',card.limits[0].left,time||Date.now())
+  }
+  const stats=!card.isFree&&card.limits[0]?analyzeHistory('platform:'+meta.id,card.limits[0].left,card.limits[0].reset):{spark:[],burnPerHour:null,etaMs:null}
+  return {...card,...stats}
  })
 }
 function accountGroups(local=false){
@@ -657,5 +736,8 @@ module.exports={
  refreshOptions:REFRESH_OPTIONS,
  getRefreshInterval,
  setRefreshInterval,
+ recordHistoryPoint,
+ analyzeHistory,
+ onUpdate,
  codexLoginState:()=>({...loginState})
 }

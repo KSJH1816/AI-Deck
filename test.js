@@ -370,3 +370,27 @@ test('multi-device pairing store, flexible grids, auto-switch apps, preset packs
  assert.equal(rate.rxMbps,5)
  assert.equal(rate.txMbps,1)
 })
+test('AI quota history tracks sparklines and estimates burn-rate ETA safely across resets',()=>{
+ const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
+ const usage=require('./usage')
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'deck-hist-test-'))
+ try{
+  usage.init(tmp)
+  const t0=1700000000000
+  // Simulated reset jump earlier (20 -> 100), then steady 20%/hr burn (100 -> 80 -> 60 over 2h)
+  usage.recordHistoryPoint('codex:default',20,t0-3*3600000)
+  usage.recordHistoryPoint('codex:default',100,t0-2*3600000)
+  usage.recordHistoryPoint('codex:default',80,t0-3600000)
+  usage.recordHistoryPoint('codex:default',60,t0)
+  const res=usage.analyzeHistory('codex:default',60,t0+5*3600000,t0)
+  assert.deepEqual(res.spark,[20,100,80,60])
+  assert.equal(res.burnPerHour,20)
+  assert.equal(res.etaMs,3*3600000) // 60% / 20%/hr = 3h (before 5h reset)
+  // If reset arrives sooner (2h) than depletion (3h), etaMs should be null
+  const resetFirst=usage.analyzeHistory('codex:default',60,t0+2*3600000,t0)
+  assert.equal(resetFirst.etaMs,null)
+ }finally{
+  usage.init(null)
+  fs.rmSync(tmp,{recursive:true,force:true})
+ }
+})
