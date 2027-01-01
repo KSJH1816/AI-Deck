@@ -8,11 +8,15 @@
 
 ## Screenshots
 
-| Desktop — PC Resources + AI (`1280×800`) | Phone Landscape — Shortcuts + AI (`844×390`) |
+| 15-Slot Stream Deck + AI Banner & Now Playing (`1280×800`) | PC Resources, Temp & AI Sparklines (`1280×800`) |
 |---|---|
-| ![Desktop PC and AI](docs/images/desktop-pc-ai.png) | ![Phone Landscape](docs/images/phone-landscape.png) |
+| ![Stream Deck 15-Slot](docs/images/desktop-streamdeck-15.png) | ![Desktop PC and AI](docs/images/desktop-pc-ai.png) |
 
-| Galaxy Z Fold Unfolded (`717×841`) | Tablet Portrait — PC + AI (`768×1024`) |
+| Per-App Core Audio Mixer (`1280×800`) | Phone Landscape — Custom Keycaps + AI (`844×390`) |
+|---|---|
+| ![Per-App Audio Mixer](docs/images/audio-mixer.png) | ![Phone Landscape](docs/images/phone-landscape.png) |
+
+| Galaxy Z Fold Unfolded — 15-Slot Deck (`717×841`) | Tablet Portrait — PC + AI (`768×1024`) |
 |---|---|
 | ![Fold Unfolded](docs/images/fold-unfolded.png) | ![Tablet PC and AI](docs/images/tablet-pc-ai.png) |
 
