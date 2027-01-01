@@ -136,5 +136,13 @@ usage.js에서 Codex의 planType을 읽고, Antigravity는 선택 의존성 node
 - **스트림덱 커스텀 스튜디오**: `DeckAction.cs`에 허용 목록 기반 키보드 조합(`hotkey`, `Ctrl+Alt+Del` 차단)과 클립보드 복사/자동 붙여넣기(`paste-text`)를 추가하고, `server.js`·`ui.js`·`ui.css`에 5가지 커스텀 버튼 유형(웹 URL, 앱/폴더, 실시간 키보드 녹화 단축키, 텍스트 입력, 2~6단계 순차 멀티 액션), 직접 이미지 업로드(`128×128` PNG 클라이언트 리사이즈 + 서버 PNG 매직 바이트 검증), 이모지/글자 배지, 8색 키캡 색상, 커스텀 버튼 수정·삭제, 카테고리 필터, 동적 페이지 추가·이름 변경·삭제(1~16페이지)를 구현했다.
 - **검증**: `node --test test.js` 단위 시험 16건 전체 통과, `node smoke.js` 페어링/복원/해제 통과, 격리 테스트 서버 기반 Playwright E2E(`verify-streamdeck.js`)에서 132종 내장 동작·실시간 단축키 녹화·PNG 업로드·이모지·멀티 액션·수정·8색 키캡·동적 페이지·폰 403 차단 및 PC/폰 스크린샷 육안 검수를 완료했다.
 
+## AI Deck v1.0.0 전체 고도화
+
+- **스마트 스트림덱**: 활성 창 자동 프로필 전환(`active-window` + 페이지별 앱 매핑·잠금), 6·8·12·15칸(5×3 Stream Deck MK.2 규격) 유연한 그리드 + 드래그·버튼 슬롯 재배치, 1클릭 추천 프로필 팩 3종, 현재 재생곡 바(`now-playing`), 서버 동기화 포모도로 타이머 키(`timer`), Windows Core Audio 마스터·앱별 볼륨 믹서(`audio-list`/`audio-master`/`audio-app`)를 구현했다.
+- **실시간 SSE · 다중 기기 · 클립보드 · OLED 거치대**: 인증된 `/events` SSE 푸시 스트림, 최대 6대 모바일·태블릿 동시 등록(기기별 제어 허용/보기 전용·개별 삭제·DPAPI 영속), PC↔폰 양방향 클립보드 공유(`get-clipboard`/`paste-text copy`), OLED 픽셀 시프트·유휴 시계·배터리 표시·햅틱 진동, 보안 미리보기 포함 설정 백업·복원(`.aideck.json`)을 구현했다.
+- **AI 분석·알림 & PC 모니터링 확장**: 7일 잔여량 이력(`usage-history.json`)·인라인 스파크라인·소진 속도 예측(ETA)·저잔여량 알림, `claude-notify.js` 로컬 에이전트 알림 훅(`/agent-event` + 1탭 PC 창 포커스), PC 네트워크 속도(Mbps)·CPU/GPU 스파크라인·과열 경고·메모리 상위 프로세스 TOP 6 보기를 구현했다.
+- **v1.0 배포 패키징**: `TrayHost.cs` 포터블 `runtime\node.exe` 우선 탐색, `scripts/build-release.ps1`, Inno Setup `installer/ai-deck.iss`, `.github/workflows/release.yml` 릴리즈 자동화를 추가하고 `package.json`을 `1.0.0`으로 업데이트했다.
+- **최종 검증**: `DeckAction.exe`/`AI-Deck-Tray.exe` 재빌드, 단위 시험 18건, `smoke.js`, `verify-streamdeck.js`, `verify-v1.js`(SSE 훅 알림·15칸 그리드·타이머·오디오 믹서·다중 기기 보기 전용 403·백업 검수·데스크톱/폴드/태블릿/폰 무넘침 및 5장 스크린샷 육안 검수) 전체 통과.
+
 
 

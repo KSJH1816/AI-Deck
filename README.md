@@ -21,26 +21,27 @@
 ## Highlights
 
 - **Pick Any 2 of 3 Panels (`Display → Screen Layout`)**: Strictly displays 2 panels (`PC Resources · Temp`, `AI Quotas`, `Shortcuts`) tailored for compact docked screens, with 1-tap combo switching and `↕` top/bottom order swap.
-- **Multi-Account & All-Platform AI Quota Tracking**:
+- **Multi-Account & All-Platform AI Quota Tracking + Analytics**:
   - **OpenAI Codex**: Auto-discovers `codex` on `PATH` and supports **multiple accounts simultaneously** via isolated `CODEX_HOME` profiles (browser login directly from PC UI, keeping your main CLI login untouched).
   - **Google Antigravity (`agy`)**: Tracks `Gemini` and `Claude + GPT` model groups, plan tiers, and persists **per-account snapshot caches** so you can switch between accounts on the dashboard.
   - **11 AI Platforms with Free vs. Paid Tier Policy**: Supports Codex, Antigravity (Gemini / Claude + GPT), Claude / Claude Code (`claude-statusline.js` hook), GitHub Copilot (`gh` CLI auto-sync), Cursor (local SQLite plan auto-detection), Gemini CLI, ChatGPT, Perplexity, Windsurf, and Grok. Paid accounts display remaining quotas (when available); free accounts clearly display `Free / Quota N/A` without misleading bars.
+  - **Quota History Sparklines, Burn-Rate ETA & Agent Hook Alerts**: Persists 7-day usage history (`usage-history.json`), draws inline trend sparklines, estimates time-to-depletion at current pace, alerts at configurable low-quota thresholds (`20%` / `10%`), and receives real-time Claude Code / AI agent notifications (`claude-notify.js`) with 1-tap **Focus PC Window**.
   - **Configurable AI Resource Refresh Interval**: Choose `30s`, `1m`, `3m`, `5m` (default), `10m`, or `30m` from PC or phone (`settings.json`).
-- **Real-Time PC Resources & Temperatures**:
-  - Live **CPU** load/threads/clock + temperature (auto-detects **LibreHardwareMonitor**, **OpenHardwareMonitor**, or Windows ThermalZone).
+- **Real-Time PC Resources, Temperatures, Network & Top Processes**:
+  - Live **CPU** load/threads/clock + temperature (auto-detects **LibreHardwareMonitor**, **OpenHardwareMonitor**, or Windows ThermalZone) + inline **history sparklines** & **overheat warning** (`CPU ≥ 85°C` / `GPU ≥ 80°C`).
   - Live **GPU** load, temperature (`°C`), VRAM, power (`W`), and fan (`%`) via `nvidia-smi`, with automatic Windows WMI/PerfCounter fallback for **AMD / Intel GPUs**.
-  - Live **RAM** usage/free GB and **system disk** capacity.
-- **Stream Deck Studio & 132+ Developer + Everyday Shortcuts**:
-  - **132 built-in allowlisted actions** with real extracted Windows `.exe` icons & full-color brand SVGs covering **developer tools** (VS Code, Cursor, Visual Studio, JetBrains, Android Studio, Docker, Figma, Postman, Blender, Unreal, OBS, GitLab, Vercel, Cloudflare, Supabase, Firebase, AWS, Linear, Hugging Face, Localhost, built-in dev hotkeys) and **everyday personal apps** (Chrome, Edge, Whale, Brave, Steam, Battle.net, Riot, Xbox, Netflix, YouTube Music, Chzzk, Twitch, Disney+, Melon, Spotify, Instagram, X, Reddit, Threads, Coupang, Word/Excel/PowerPoint/HWP, Google Docs/Sheets, Obsidian, Canva, Photoshop, Premiere Pro, Telegram, PC Lock, Clock/Timer, Recycle Bin) + **PC Core Audio live microphone mute toggle**.
-  - **Stream Deck Custom Button Studio**: Create & edit up to 60 custom buttons across **5 action types** — `Web URL`, `Local App / Folder`, `Custom Hotkey` (with live keyboard shortcut recorder; blocks `Ctrl+Alt+Del`), `Text / Snippet Auto-Paste` (clipboard copy + optional `Ctrl+V`), and `Multi-Action` (2–6 sequential actions in one tap).
-  - **Custom Icon Studio & Keycap Colors**: Upload any image (`PNG/JPG/WebP/SVG` auto-resized to `128×128` PNG), set an emoji/text badge (`🚀`, `F5`), or pick from 14 icon tiles + **8 hardware-style keycap colors**.
-  - **Dynamic Pages (1–16 pages)**: Add, rename, and delete pages directly from PC; swipe left/right across buttons on touch devices to switch pages.
-- **Universal Form-Factor & Docked Mode Support**:
-  - Tested across **Fold cover** (`280×653` / `653×280`), **Fold unfolded** (`717×841` / `841×717`), **Tablets** (`768×1024` / `1024×768`), **Phones** (`390×844` / `844×390`), and **Desktops**.
-  - **5 Themes** (`Graphite Deck`, `Premium Minimal`, `Industrial Tech`, `Futuristic HUD`, `Nothing OS`), **PWA** installable (`manifest.json`), **Screen Wake Lock** (`Keep Screen On`), **OLED Night Dim**, and **English / Korean i18n**.
-- **Windows System Tray & Local LAN Security**:
-  - Runs cleanly in the Windows notification tray (`AI-Deck-Tray.exe`) with **Open**, **Restart Server**, **Start with Windows**, and **Exit**.
-  - Zero cloud relay. One-time 2-minute QR pairing over self-signed LAN HTTPS, DPAPI-encrypted persistent device registration, desktop-lock execution guard, and masked emails on phones.
+  - Live **RAM**, **system disk**, **network throughput (`↓/↑ Mbps`)**, and click-to-view **Top 6 Memory Processes** (read-only).
+- **Smart Stream Deck Studio & 133+ Developer + Everyday Shortcuts**:
+  - **133 built-in allowlisted actions** with real extracted Windows `.exe` icons & full-color brand SVGs covering developer tools, everyday personal apps, OTT/music, gaming, office, Windows controls, **PC Core Audio live microphone mute**, and **server-synced Pomodoro Countdown Timer**.
+  - **Flexible Grids (`6 / 8 / 12 / 15` slots — up to Stream Deck MK.2 `5×3`)** + **Drag-and-Drop slot reordering** + **1-click Preset Profile Packs** (`Dev Fullstack`, `Creator / Stream`, `Daily / Entertainment`).
+  - **Active Window Auto-Switch**: Automatically switches your phone/tablet deck page when you focus VS Code, Unity, OBS, Discord, Steam, etc. (configurable per page + 1-tap manual lock).
+  - **Live Now Playing Bar & Core Audio Per-App Volume Mixer**: Displays currently playing media (Spotify, YouTube, YouTube Music, Twitch, Chzzk, Melon, VLC) with quick transport controls, plus a live **Master + Per-App Volume Mixer** (`Discord`, `Chrome`, `Steam`, etc.) right from PC or phone.
+  - **Stream Deck Custom Button Studio**: Create & edit up to 60 custom buttons across **5 action types** (`Web URL`, `App / Folder`, live-recorded `Hotkey`, `Text / Snippet Auto-Paste`, and 2–6 step `Multi-Action`), with **custom image upload (`128×128` PNG)**, emoji/text badge, 14 icons, **8 keycap colors**, and **1–16 dynamic pages**.
+- **Real-Time SSE, Multi-Device Pairing, Clipboard Sync & OLED Docked Mode**:
+  - **Real-Time Server-Sent Events (`/events`)** push updates instantly (`<100ms`) across PC and mobile with automatic fallback.
+  - **Multi-Device Pairing (up to 6 phones/tablets)**: Named devices, per-device **Control vs. Read-Only** permission toggle, individual revocation, DPAPI-encrypted persistence (`phone.dat`), authenticated `/app-icon/*`, and optional **PC ↔ Phone Clipboard Share**.
+  - **Universal Form-Factor & Docked Mode**: Tested across **Fold cover**, **Fold unfolded**, **Tablets**, **Phones**, and **Desktops** with **5 Themes**, **PWA**, **Screen Wake Lock**, **OLED Night Dim + Burn-in Pixel Shift**, **Idle Clock Screensaver**, **Battery status**, **Haptic Vibration**, and **Backup / Restore (`.aideck.json`)** with security preview.
+  - **Standalone Windows Release Packaging**: Includes `scripts/build-release.ps1` (bundles portable `runtime\node.exe`), `installer/ai-deck.iss` (Inno Setup), and `.github/workflows/release.yml` for GitHub Releases.
 
 ---
 

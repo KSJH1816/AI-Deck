@@ -1,7 +1,7 @@
 {
   "name": "ai-deck",
-  "version": "0.2.0",
-  "description": "Local AI quota monitor (Codex, Antigravity, Claude Code), PC hardware & temperature dashboard, and one-tap shortcut deck for phones, foldables, and tablets.",
+  "version": "1.0.0",
+  "description": "Local AI quota monitor, real-time PC hardware & audio mixer, and Stream Deck Studio for phones, foldables, and tablets.",
   "main": "server.js",
   "license": "MIT",
   "engines": {
@@ -11,6 +11,7 @@
     "start": "node server.js",
     "open": "node server.js --open",
     "tray": "AI-Deck.cmd",
+    "build:release": "powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1 -BundleNode",
     "test": "node --test test.js",
     "smoke": "node smoke.js"
   },

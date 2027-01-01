@@ -47,6 +47,8 @@ class TrayHost : ApplicationContext {
  }
 
  static string FindNode(){
+  string bundled=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"runtime","node.exe");
+  if(File.Exists(bundled))return bundled;
   string pathEnv=Environment.GetEnvironmentVariable("PATH")??"";
   foreach(string dir in pathEnv.Split(Path.PathSeparator)){
    if(string.IsNullOrWhiteSpace(dir))continue;
