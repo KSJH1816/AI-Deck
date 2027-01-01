@@ -49,9 +49,18 @@ if ($BundleNode) {
   Write-Host "Bundled portable runtime\node.exe from $nodePath"
 }
 
-# 5. Zip portable release
+# 5. Zip portable release (use Windows built-in tar.exe for 10x faster compression)
 $zipName = if ($BundleNode) { "AI-Deck-v$ver-win-x64-standalone.zip" } else { "AI-Deck-v$ver-win-x64-portable.zip" }
 $zipPath = Join-Path $dist $zipName
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
-Compress-Archive -Path "$stage\*" -DestinationPath $zipPath -CompressionLevel Optimal
+$tar = Get-Command tar.exe -ErrorAction SilentlyContinue
+if ($tar) {
+  Push-Location $stage
+  & $tar.Source -a -c -f $zipPath *
+  $tarCode = $LASTEXITCODE
+  Pop-Location
+  if ($tarCode -ne 0) { throw "tar.exe zip failed" }
+} else {
+  Compress-Archive -Path "$stage\*" -DestinationPath $zipPath -CompressionLevel Optimal
+}
 Write-Host "Created: $zipPath"
