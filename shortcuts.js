@@ -9,7 +9,7 @@ const groups={
   ['play','재생 / 일시정지','play'],['next','다음 곡','skip-forward'],['mute','음소거','volume-x'],
   ['calc','계산기','calculator'],['note','메모장','notebook'],['paint','그림판','palette'],['discord','Discord','headphones'],
   ['chrome','Chrome','globe'],['edge','Edge','globe'],['whale','웨일','globe'],['brave','Brave','globe'],
-  ['clockapp','시계 · 타이머','history'],['recycle','휴지통','trash-2'],['lockpc','PC 잠금','monitor']
+  ['clockapp','시계 · 타이머','history'],['timer','포모도로 타이머','timer'],['recycle','휴지통','trash-2'],['lockpc','PC 잠금','monitor']
  ],
  'AI':[
   ['chatapp','ChatGPT 앱','bot'],['agy','Antigravity','orbit'],['claude','Claude','sun'],
@@ -77,6 +77,36 @@ for(const [group,items] of Object.entries(groups)){
 
 const CUSTOM_ICONS=['globe','link','folder-open','terminal','code-xml','rocket','star','bookmark','play','gamepad-2','music','sparkles','wrench','monitor']
 const KEY_COLORS=['','red','orange','yellow','green','cyan','blue','purple']
+const GRID_SIZES=[6,8,12,15]
+const DEFAULT_PAGE_APPS={
+ '개발':['Code','Cursor','devenv','Unity','wt','WindowsTerminal','rider64','idea64','studio64'],
+ '미디어':['Spotify','obs64','steam','vlc','PotPlayerMini64'],
+ '메신저':['KakaoTalk','Discord','Slack','Telegram','ms-teams'],
+ '웹':['chrome','msedge','whale','brave','firefox']
+}
+const PRESET_PACKS=[
+ {
+  id:'dev-fullstack',
+  name:'개발자 풀스택 팩',
+  desc:'VS Code, Cursor, 터미널, Docker, GitHub, 단축키, 포모도로까지 한 페이지에',
+  apps:['Code','Cursor','wt','WindowsTerminal'],
+  keys:['code','cursorapp','terminal','docker','github','localhost','palette','build','debug','devtools','savekey','cliphist','vercel','supabase','timer']
+ },
+ {
+  id:'creator-stream',
+  name:'크리에이터 · 방송 팩',
+  desc:'OBS, Discord, 마이크, 볼륨 믹서, 치지직·Twitch·YouTube, 캡처',
+  apps:['obs64','obs32','PremierePro'],
+  keys:['obs','mic','mixer','discord','chzzk','twitch','youtube','spotify','play','next','mute','capture','photoshop','premiere','timer']
+ },
+ {
+  id:'daily-life',
+  name:'일상 · 엔터테인먼트 팩',
+  desc:'Chrome, 카카오톡, YouTube, Netflix, Steam, Spotify, PC 잠금',
+  apps:['steam','Netflix'],
+  keys:['chrome','kakao','youtube','netflix','spotify','steam','naver','coupang','instagram','play','mute','up','down','clockapp','lockpc']
+ }
+]
 const CUSTOM_ID=/^custom_[a-f0-9]{10}$/
 const ALLOWED_HOTKEY_KEYS=new Set([
  ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.split(''),
@@ -95,18 +125,57 @@ function mergeActions(customList=[]){
  }
  return merged
 }
-const valid=(row,customMap=null)=>Array.isArray(row)&&row.length===6&&row.every(k=>typeof k==='string'&&(Object.hasOwn(actions,k)||(customMap&&Object.hasOwn(customMap,k))))
+const valid=(row,customMap=null)=>Array.isArray(row)&&GRID_SIZES.includes(row.length)&&row.every(k=>typeof k==='string'&&(Object.hasOwn(actions,k)||(customMap&&Object.hasOwn(customMap,k))))
+function normalizeApps(list){
+ if(typeof list==='string')list=list.split(',')
+ if(!Array.isArray(list))return []
+ const seen=new Set(),out=[]
+ for(const raw of list){
+  if(typeof raw!=='string')continue
+  const clean=raw.trim().replace(/\.exe$/i,'').replace(/[^a-zA-Z0-9._ -]/g,'').slice(0,32)
+  if(!clean)continue
+  const low=clean.toLowerCase()
+  if(seen.has(low))continue
+  seen.add(low);out.push(clean)
+  if(out.length>=12)break
+ }
+ return out
+}
+function resizePage(row,targetSize,groupName='기본'){
+ const size=GRID_SIZES.includes(targetSize)?targetSize:6
+ const out=Array.isArray(row)?row.slice(0,size):[]
+ if(out.length>=size)return out
+ const pool=[
+  ...(groups[groupName]||[]).map(x=>x[0]),
+  ...Object.keys(actions)
+ ]
+ for(const k of pool){
+  if(out.length>=size)break
+  if(!out.includes(k))out.push(k)
+ }
+ while(out.length<size)out.push('code')
+ return out
+}
 function restore(saved,customMap=null){
  if(valid(saved,customMap))return [saved,...defaults.slice(1)]
  return Array.isArray(saved)&&saved.length<=names.length&&saved.every(r=>valid(r,customMap))
   ?[...saved,...defaults.slice(saved.length)]:defaults
 }
+function defaultAppsForNames(nameList){
+ return nameList.map(n=>DEFAULT_PAGE_APPS[n]?DEFAULT_PAGE_APPS[n].slice():[])
+}
 function restoreDeck(saved,customMap=null){
  if(saved&&!Array.isArray(saved)&&typeof saved==='object'&&Array.isArray(saved.pages)&&Array.isArray(saved.names)&&saved.pages.length>=1&&saved.pages.length<=16&&saved.pages.length===saved.names.length&&saved.pages.every(r=>valid(r,customMap))){
   const cleanNames=saved.names.map((n,i)=>(typeof n==='string'&&n.trim()?n.trim().slice(0,16):('페이지 '+(i+1))))
-  return {names:cleanNames,pages:saved.pages}
+  const gridSize=GRID_SIZES.includes(saved.gridSize)?saved.gridSize:(GRID_SIZES.includes(saved.pages[0]?.length)?saved.pages[0].length:6)
+  const pages=saved.pages.map((r,i)=>r.length===gridSize?r:resizePage(r,gridSize,cleanNames[i]))
+  const apps=Array.isArray(saved.apps)&&saved.apps.length===cleanNames.length
+   ?saved.apps.map(normalizeApps)
+   :defaultAppsForNames(cleanNames)
+  return {names:cleanNames,pages,gridSize,apps}
  }
- return {names:names.slice(),pages:restore(saved,customMap)}
+ const pages=restore(saved,customMap)
+ return {names:names.slice(),pages,gridSize:6,apps:defaultAppsForNames(names)}
 }
 
 function expandEnv(raw){
@@ -197,6 +266,7 @@ function loadCustomShortcuts(file){
 
 module.exports={
  actions,names,valid,restore,restoreDeck,defaults,
+ GRID_SIZES,DEFAULT_PAGE_APPS,PRESET_PACKS,resizePage,normalizeApps,
  CUSTOM_ICONS,KEY_COLORS,CUSTOM_ID,
  mergeActions,validateHotkey,validateCustomShortcut,loadCustomShortcuts
 }

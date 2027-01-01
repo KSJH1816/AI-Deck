@@ -336,3 +336,37 @@ test('Stream Deck Studio custom types, hotkeys, colors, emoji icons and dynamic 
  assert.ok(brandForUrl('https://www.netflix.com/browse')?.startsWith('<svg'))
  assert.ok(brandForUrl('https://chzzk.naver.com/live')?.startsWith('<svg'))
 })
+test('multi-device pairing store, flexible grids, auto-switch apps, preset packs and net rate',()=>{
+ const {normalizeRecord,digest,accepts}=require('./pairing')
+ const {GRID_SIZES,resizePage,normalizeApps,restoreDeck,PRESET_PACKS,valid}=require('./shortcuts')
+ const {computeNetRate}=require('./sysmon')
+ // Multi-device pairing + legacy migration
+ const tok1='a'.repeat(48),tok2='b'.repeat(48)
+ const legacy=normalizeRecord({ip:'192.168.0.2',tls:{cert:'c',key:'k'},hash:digest(tok1),until:Date.now()+10000})
+ assert.equal(legacy.devices.length,1)
+ assert.equal(legacy.devices[0].allowControl,true)
+ assert.ok(accepts(legacy.devices,'__Host-deck='+tok1))
+ assert.equal(accepts(legacy.devices,'__Host-deck='+tok2),null)
+ const multi=normalizeRecord({
+  ip:'192.168.0.2',tls:{cert:'c',key:'k'},until:Date.now()+10000,
+  devices:[
+   {id:'d1',name:'Fold',hash:digest(tok1),allowControl:true},
+   {id:'d2',name:'iPad',hash:digest(tok2),allowControl:false}
+  ]
+ })
+ assert.equal(accepts(multi.devices,'__Host-deck='+tok2)?.allowControl,false)
+ // Flexible grids (6, 8, 12, 15) & auto-switch apps
+ assert.deepEqual(GRID_SIZES,[6,8,12,15])
+ const row15=resizePage(['code','terminal','docker','github','chat','play'],15,'개발')
+ assert.equal(row15.length,15)
+ assert.equal(valid(row15),true)
+ const deck12=restoreDeck({names:['개발'],pages:[resizePage(['code','terminal','docker','github','chat','play'],12,'개발')],gridSize:12,apps:[['Code.exe','Cursor','Code']]})
+ assert.equal(deck12.gridSize,12)
+ assert.deepEqual(deck12.apps[0],['Code','Cursor'])
+ assert.deepEqual(normalizeApps('Code.exe, Unity.exe, bad/name!'),['Code','Unity','badname'])
+ assert.ok(PRESET_PACKS.length>=3&&PRESET_PACKS.every(p=>p.keys.length===15&&valid(p.keys)))
+ // Network Mbps rate computation
+ const rate=computeNetRate({rxBytes:1000000,txBytes:500000,time:1000},2250000,750000,3000)
+ assert.equal(rate.rxMbps,5)
+ assert.equal(rate.txMbps,1)
+})
