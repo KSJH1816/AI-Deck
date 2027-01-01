@@ -63,8 +63,8 @@
 ### Run
 1. Clone the repository and install dependencies:
    ```powershell
-   git clone https://github.com/<your-username>/ai-deck.git
-   cd ai-deck
+   git clone https://github.com/KSJH1816/AI-Deck.git
+   cd AI-Deck
    npm ci --omit=dev
    ```
 2. Double-click **`AI-Deck.cmd`** (compiles `DeckAction.exe` and `AI-Deck-Tray.exe` automatically, starts in the Windows system tray, and opens `http://127.0.0.1:43820`).
