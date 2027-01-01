@@ -1,6 +1,9 @@
 node_modules/
 dist/
 designs/
+docx/WORKLOG.md
+docx/FEATURES.md
+docx/AI-Deck-Plan.*
 DeckAction.exe
 AI-Deck-Tray.exe
 *.png

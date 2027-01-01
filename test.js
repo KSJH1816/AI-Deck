@@ -365,10 +365,18 @@ test('multi-device pairing store, flexible grids, auto-switch apps, preset packs
  assert.deepEqual(deck12.apps[0],['Code','Cursor'])
  assert.deepEqual(normalizeApps('Code.exe, Unity.exe, bad/name!'),['Code','Unity','badname'])
  assert.ok(PRESET_PACKS.length>=3&&PRESET_PACKS.every(p=>p.keys.length===15&&valid(p.keys)))
- // Network Mbps rate computation
+ // Network Mbps rate computation & LHM HTTP JSON parser
+ const {parseLhmJson}=require('./sysmon')
  const rate=computeNetRate({rxBytes:1000000,txBytes:500000,time:1000},2250000,750000,3000)
  assert.equal(rate.rxMbps,5)
  assert.equal(rate.txMbps,1)
+ const lhm=parseLhmJson({
+  Text:'PC',Children:[
+   {Text:'AMD Ryzen 9 5900X',Children:[{Text:'Temperatures',Children:[{Text:'Core (Tctl/Tdie)',Value:'54.3 °C'}]}]},
+   {Text:'NVIDIA GeForce RTX 3080',Children:[{Text:'Temperatures',Children:[{Text:'GPU Core',Value:'49.0 °C'}]}]}
+  ]
+ })
+ assert.deepEqual(lhm,{cpu:54,gpu:49,source:'LHM-HTTP'})
 })
 test('AI quota history tracks sparklines and estimates burn-rate ETA safely across resets',()=>{
  const fs=require('node:fs'),os=require('node:os'),path=require('node:path')

@@ -7,7 +7,7 @@
 
 **Local AI quota monitor, real-time PC hardware & temperature monitor, and one-tap Stream Deck-style shortcut controller** — built for docked phones, foldables (Z Fold cover & unfolded), tablets, and desktop browsers over your private LAN.
 
-[Download Windows Installer (.exe) / Portable (.zip)](https://github.com/KSJH1816/AI-Deck/releases/latest) · [한국어 상세 가이드 (Korean Docs)](docx/README.md) · [Feature Roadmap](docx/FEATURES.md) · [Security Model](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+[Download Windows Installer (.exe) / Portable (.zip)](https://github.com/KSJH1816/AI-Deck/releases/latest) · [한국어 가이드 (Korean Guide)](docx/README.md) · [Security Model](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 ---
 

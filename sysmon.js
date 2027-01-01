@@ -1,5 +1,6 @@
 const os=require('node:os')
 const fs=require('node:fs')
+const http=require('node:http')
 const path=require('node:path')
 const {execFile}=require('node:child_process')
 
@@ -165,21 +166,79 @@ function pollGpu(){
   if(parsed)gpuData=parsed
  })
 }
+function parseLhmJson(tree){
+ let cpu=null,gpu=null,cpuPrio=99,gpuPrio=99
+ function walk(node,ctx=''){
+  if(!node||typeof node!=='object')return
+  const text=String(node.Text||'')
+  const nextCtx=(ctx+' '+text).toLowerCase()
+  const valStr=String(node.Value||'')
+  const m=valStr.match(/([\d.]+)\s*°C/i)
+  if(m){
+   const v=Number(m[1])
+   if(v>1&&v<130){
+    const tl=text.toLowerCase()
+    if(nextCtx.includes('ryzen')||nextCtx.includes('intel')||nextCtx.includes('cpu')||tl.includes('tctl')||tl.includes('tdie')||tl.includes('package')){
+     const p=tl.includes('tctl')||tl.includes('tdie')||tl.includes('package')?1:tl.includes('average')?2:tl.includes('core')?3:4
+     if(p<cpuPrio){cpuPrio=p;cpu=Math.round(v)}
+    }else if(nextCtx.includes('nvidia')||nextCtx.includes('radeon')||nextCtx.includes('gpu')||tl.includes('gpu')){
+     const p=tl.includes('core')?1:tl.includes('hot spot')?3:2
+     if(p<gpuPrio){gpuPrio=p;gpu=Math.round(v)}
+    }
+   }
+  }
+  if(Array.isArray(node.Children)){
+   for(const ch of node.Children)walk(ch,nextCtx)
+  }
+ }
+ walk(tree,'')
+ return cpu!==null||gpu!==null?{cpu,gpu,source:'LHM-HTTP'}:null
+}
+function pollLhmHttp(){
+ return new Promise(resolve=>{
+  const req=http.get('http://127.0.0.1:8085/data.json',{timeout:1200},res=>{
+   if(res.statusCode!==200){res.resume();return resolve(null)}
+   let raw=''
+   res.setEncoding('utf8')
+   res.on('data',c=>{if(raw.length<1048576)raw+=c})
+   res.on('end',()=>{
+    try{resolve(parseLhmJson(JSON.parse(raw)))}catch{resolve(null)}
+   })
+  })
+  req.on('error',()=>resolve(null))
+  req.on('timeout',()=>{req.destroy();resolve(null)})
+ })
+}
 function pollTemp(){
- const interval=tempData.cpu!==null||tempData.gpu!==null?3000:30000
+ const interval=tempData.cpu!==null||tempData.gpu!==null?3000:15000
  if(tempBusy||Date.now()-tempRead<interval)return
  tempRead=Date.now();tempBusy=true
- execFile(helper,['cpu-temp'],{windowsHide:true,timeout:2200},(err,stdout)=>{
-  tempBusy=false
-  if(err||!stdout)return
+ execFile(helper,['cpu-temp'],{windowsHide:true,timeout:2200},async(err,stdout)=>{
   try{
-   const parsed=JSON.parse(stdout)
-   tempData={
-    cpu:Number.isFinite(parsed.cpu)?Math.round(parsed.cpu):null,
-    gpu:Number.isFinite(parsed.gpu)?Math.round(parsed.gpu):null,
-    source:typeof parsed.source==='string'?parsed.source:null
+   let parsed=null
+   if(!err&&stdout){
+    const j=JSON.parse(stdout)
+    if(Number.isFinite(j.cpu)||Number.isFinite(j.gpu)){
+     parsed={
+      cpu:Number.isFinite(j.cpu)?Math.round(j.cpu):null,
+      gpu:Number.isFinite(j.gpu)?Math.round(j.gpu):null,
+      source:typeof j.source==='string'?j.source:null
+     }
+    }
    }
+   if(!parsed||parsed.cpu===null){
+    const httpRes=await pollLhmHttp()
+    if(httpRes){
+     parsed={
+      cpu:httpRes.cpu??parsed?.cpu??null,
+      gpu:parsed?.gpu??httpRes.gpu??null,
+      source:httpRes.cpu!==null?httpRes.source:(parsed?.source||null)
+     }
+    }
+   }
+   if(parsed)tempData=parsed
   }catch{}
+  finally{tempBusy=false}
  })
 }
 
@@ -233,4 +292,4 @@ function snapshot(){
  }
 }
 
-module.exports={poll,snapshot,parseNvidiaSmi,shortenCpu,shortenGpu,computeNetRate}
+module.exports={poll,snapshot,parseNvidiaSmi,shortenCpu,shortenGpu,computeNetRate,parseLhmJson}
