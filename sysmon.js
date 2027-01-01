@@ -91,6 +91,41 @@ function readDisk(){
 let gpuData=null,gpuRead=0,gpuBusy=false,nvidiaMissing=false
 let fallbackGpu=null,fallbackGpuRead=0,fallbackGpuBusy=false
 let tempData={cpu:null,gpu:null,source:null},tempRead=0,tempBusy=false
+let netData={rxMbps:0,txMbps:0},prevNet=null,topProcs=[],netRead=0,netBusy=false
+const history={cpu:[],gpu:[],cpuTemp:[],gpuTemp:[]}
+function pushHist(arr,val){
+ if(!Number.isFinite(val))return
+ arr.push(Math.round(val))
+ if(arr.length>24)arr.shift()
+}
+function computeNetRate(prev,rxBytes,txBytes,now){
+ if(!prev||now<=prev.time)return {rxMbps:0,txMbps:0}
+ const dt=(now-prev.time)/1000
+ if(dt<=0.2)return {rxMbps:0,txMbps:0}
+ const dRx=Math.max(0,rxBytes-prev.rxBytes)
+ const dTx=Math.max(0,txBytes-prev.txBytes)
+ return {
+  rxMbps:Number(((dRx*8)/(dt*1000000)).toFixed(2)),
+  txMbps:Number(((dTx*8)/(dt*1000000)).toFixed(2))
+ }
+}
+function pollNetProcs(){
+ if(netBusy||Date.now()-netRead<2400)return
+ netRead=Date.now();netBusy=true
+ execFile(helper,['net-procs'],{windowsHide:true,timeout:2200},(err,stdout)=>{
+  netBusy=false
+  if(err||!stdout)return
+  try{
+   const parsed=JSON.parse(stdout)
+   const now=Date.now()
+   if(Number.isFinite(parsed.rxBytes)&&Number.isFinite(parsed.txBytes)){
+    if(prevNet)netData=computeNetRate(prevNet,parsed.rxBytes,parsed.txBytes,now)
+    prevNet={rxBytes:parsed.rxBytes,txBytes:parsed.txBytes,time:now}
+   }
+   if(Array.isArray(parsed.procs))topProcs=parsed.procs.slice(0,6)
+  }catch{}
+ })
+}
 
 function pollFallbackGpu(){
  if(fallbackGpuBusy||Date.now()-fallbackGpuRead<3000)return
@@ -151,6 +186,13 @@ function pollTemp(){
 function poll(){
  pollGpu()
  pollTemp()
+ pollNetProcs()
+ pushHist(history.cpu,cpuLoad)
+ const curGpu=gpuData||fallbackGpu
+ if(curGpu&&Number.isFinite(curGpu.load))pushHist(history.gpu,curGpu.load)
+ if(Number.isFinite(tempData.cpu))pushHist(history.cpuTemp,tempData.cpu)
+ const gTemp=curGpu&&Number.isFinite(curGpu.temp)?curGpu.temp:tempData.gpu
+ if(Number.isFinite(gTemp))pushHist(history.gpuTemp,gTemp)
 }
 function snapshot(){
  const totalMem=os.totalmem(),freeMem=os.freemem(),usedMem=Math.max(0,totalMem-freeMem)
@@ -160,6 +202,8 @@ function snapshot(){
   :fallbackGpu
    ?{...fallbackGpu,temp:tempData.gpu??fallbackGpu.temp}
    :(tempData.gpu!==null?{name:'GPU',load:null,temp:tempData.gpu,vramUsedGb:null,vramTotalGb:null,vramPercent:null,fan:null,powerW:null,powerLimitW:null}:null)
+ const cpuOverheat=Number.isFinite(tempData.cpu)&&tempData.cpu>=85
+ const gpuOverheat=gpu&&Number.isFinite(gpu.temp)&&gpu.temp>=80
  return {
   cpu:{
    load:cpuLoad,
@@ -176,8 +220,17 @@ function snapshot(){
    totalGb:Number((totalMem/1073741824).toFixed(1))
   },
   disk:readDisk(),
+  network:{...netData},
+  procs:topProcs,
+  overheat:{cpu:cpuOverheat,gpu:!!gpuOverheat,any:cpuOverheat||!!gpuOverheat},
+  history:{
+   cpu:history.cpu.slice(),
+   gpu:history.gpu.slice(),
+   cpuTemp:history.cpuTemp.slice(),
+   gpuTemp:history.gpuTemp.slice()
+  },
   time:Date.now()
  }
 }
 
-module.exports={poll,snapshot,parseNvidiaSmi,shortenCpu,shortenGpu}
+module.exports={poll,snapshot,parseNvidiaSmi,shortenCpu,shortenGpu,computeNetRate}

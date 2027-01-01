@@ -3,7 +3,9 @@ using System.IO;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Collections.Generic;
 using System.Management;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -28,15 +30,276 @@ class DeckAction {
   void UnregisterControlChangeNotify();
   void GetChannelCount();
   void SetMasterVolumeLevel();
-  void SetMasterVolumeLevelScalar();
+  void SetMasterVolumeLevelScalar(float level,IntPtr context);
   void GetMasterVolumeLevel();
-  void GetMasterVolumeLevelScalar();
+  void GetMasterVolumeLevelScalar(out float level);
   void SetChannelVolumeLevel();
   void SetChannelVolumeLevelScalar();
   void GetChannelVolumeLevel();
   void GetChannelVolumeLevelScalar();
   void SetMute([MarshalAs(UnmanagedType.Bool)] bool mute,IntPtr context);
   void GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+ }
+ [ComImport,Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface IAudioSessionManager2 {
+  void GetAudioSessionControl();
+  void GetSimpleAudioVolume();
+  void GetSessionEnumerator(out IAudioSessionEnumerator sessionEnum);
+ }
+ [ComImport,Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface IAudioSessionEnumerator {
+  void GetCount(out int count);
+  void GetSession(int index,[MarshalAs(UnmanagedType.IUnknown)] out object session);
+ }
+ [ComImport,Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface IAudioSessionControl2 {
+  void GetState(out int state);
+  void GetDisplayName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+  void SetDisplayName();
+  void GetIconPath();
+  void SetIconPath();
+  void GetGroupingParam();
+  void SetGroupingParam();
+  void RegisterAudioSessionNotification();
+  void UnregisterAudioSessionNotification();
+  void GetSessionIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
+  void GetSessionInstanceIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
+  void GetProcessId(out uint pid);
+  [PreserveSig] int IsSystemSoundsSession();
+ }
+ [ComImport,Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface ISimpleAudioVolume {
+  void SetMasterVolume(float level,IntPtr context);
+  void GetMasterVolume(out float level);
+  void SetMute([MarshalAs(UnmanagedType.Bool)] bool mute,IntPtr context);
+  void GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+ }
+ static EndpointVolume GetRenderVolume(){
+  Device device;
+  ((Devices)new DeviceEnumerator()).GetDefaultAudioEndpoint(0,0,out device);
+  object obj;
+  Guid iid=typeof(EndpointVolume).GUID;
+  device.Activate(ref iid,23,IntPtr.Zero,out obj);
+  return (EndpointVolume)obj;
+ }
+ static IAudioSessionManager2 GetSessionManager(){
+  Device device;
+  ((Devices)new DeviceEnumerator()).GetDefaultAudioEndpoint(0,0,out device);
+  object obj;
+  Guid iid=typeof(IAudioSessionManager2).GUID;
+  device.Activate(ref iid,23,IntPtr.Zero,out obj);
+  return (IAudioSessionManager2)obj;
+ }
+ static string CleanAppName(string procName){
+  if(string.IsNullOrWhiteSpace(procName))return "App";
+  string low=procName.ToLowerInvariant();
+  if(low=="chrome")return "Chrome";
+  if(low=="msedge")return "Edge";
+  if(low=="whale")return "Whale";
+  if(low=="brave")return "Brave";
+  if(low=="firefox")return "Firefox";
+  if(low=="discord")return "Discord";
+  if(low=="spotify")return "Spotify";
+  if(low=="kakaotalk")return "KakaoTalk";
+  if(low=="obs64"||low=="obs32")return "OBS Studio";
+  if(low=="code")return "VS Code";
+  if(low=="steam"||low=="steamwebhelper")return "Steam";
+  return procName;
+ }
+ static int AudioList(){
+  var master=GetRenderVolume();
+  float mVol;
+  bool mMute;
+  master.GetMasterVolumeLevelScalar(out mVol);
+  master.GetMute(out mMute);
+  var sessions=new List<string>();
+  var seenPids=new HashSet<uint>();
+  try{
+   var mgr=GetSessionManager();
+   IAudioSessionEnumerator enumerator;
+   mgr.GetSessionEnumerator(out enumerator);
+   int count;
+   enumerator.GetCount(out count);
+   for(int i=0;i<count;i++){
+    try{
+     object raw;
+     enumerator.GetSession(i,out raw);
+     var ctl=raw as IAudioSessionControl2;
+     var vol=raw as ISimpleAudioVolume;
+     if(ctl==null||vol==null)continue;
+     int state;
+     ctl.GetState(out state);
+     if(state==2)continue; // Expired
+     if(ctl.IsSystemSoundsSession()==0)continue;
+     uint pid;
+     ctl.GetProcessId(out pid);
+     if(pid==0||seenPids.Contains(pid))continue;
+     string pname=null;
+     try{using(var pr=Process.GetProcessById((int)pid)){pname=pr.ProcessName;}}catch{}
+     if(string.IsNullOrEmpty(pname))continue;
+     seenPids.Add(pid);
+     float v;
+     bool mu;
+     vol.GetMasterVolume(out v);
+     vol.GetMute(out mu);
+     int pct=Math.Min(100,Math.Max(0,(int)Math.Round(v*100f)));
+     sessions.Add("{\"pid\":"+pid+",\"name\":\""+EscapeJson(CleanAppName(pname))+"\",\"process\":\""+EscapeJson(pname)+"\",\"volume\":"+pct+",\"muted\":"+(mu?"true":"false")+",\"active\":"+(state==1?"true":"false")+"}");
+    }catch{}
+   }
+  }catch{}
+  int mPct=Math.Min(100,Math.Max(0,(int)Math.Round(mVol*100f)));
+  Console.Write("{\"master\":{\"volume\":"+mPct+",\"muted\":"+(mMute?"true":"false")+"},\"sessions\":["+string.Join(",",sessions)+"]}");
+  return 0;
+ }
+ static int AudioMaster(string arg){
+  var master=GetRenderVolume();
+  if(arg=="mute"){master.SetMute(true,IntPtr.Zero);return 0;}
+  if(arg=="unmute"){master.SetMute(false,IntPtr.Zero);return 0;}
+  int pct;
+  if(!int.TryParse(arg,out pct)||pct<0||pct>100)return 2;
+  master.SetMasterVolumeLevelScalar(pct/100f,IntPtr.Zero);
+  if(pct>0)master.SetMute(false,IntPtr.Zero);
+  return 0;
+ }
+ static int AudioApp(string pidStr,string arg){
+  uint targetPid;
+  if(!uint.TryParse(pidStr,out targetPid)||targetPid==0)return 2;
+  var mgr=GetSessionManager();
+  IAudioSessionEnumerator enumerator;
+  mgr.GetSessionEnumerator(out enumerator);
+  int count;
+  enumerator.GetCount(out count);
+  bool found=false;
+  for(int i=0;i<count;i++){
+   try{
+    object raw;
+    enumerator.GetSession(i,out raw);
+    var ctl=raw as IAudioSessionControl2;
+    var vol=raw as ISimpleAudioVolume;
+    if(ctl==null||vol==null)continue;
+    uint pid;
+    ctl.GetProcessId(out pid);
+    if(pid!=targetPid)continue;
+    if(arg=="mute")vol.SetMute(true,IntPtr.Zero);
+    else if(arg=="unmute")vol.SetMute(false,IntPtr.Zero);
+    else{
+     int pct;
+     if(!int.TryParse(arg,out pct)||pct<0||pct>100)return 2;
+     vol.SetMasterVolume(pct/100f,IntPtr.Zero);
+     if(pct>0)vol.SetMute(false,IntPtr.Zero);
+    }
+    found=true;
+   }catch{}
+  }
+  return found?0:1;
+ }
+ static int NetAndProcs(){
+  long rx=0,tx=0;
+  try{
+   foreach(var ni in NetworkInterface.GetAllNetworkInterfaces()){
+    if(ni.OperationalStatus!=OperationalStatus.Up)continue;
+    if(ni.NetworkInterfaceType==NetworkInterfaceType.Loopback||ni.NetworkInterfaceType==NetworkInterfaceType.Tunnel)continue;
+    try{
+     var st=ni.GetIPv4Statistics();
+     rx+=st.BytesReceived;
+     tx+=st.BytesSent;
+    }catch{}
+   }
+  }catch{}
+  var procList=new List<KeyValuePair<long,string>>();
+  try{
+   var byName=new Dictionary<string,long>(StringComparer.OrdinalIgnoreCase);
+   foreach(var p in Process.GetProcesses()){
+    try{
+     string n=p.ProcessName;
+     if(string.IsNullOrEmpty(n)||n=="Idle"||n=="System"||n=="Memory Compression")continue;
+     long mem=p.WorkingSet64;
+     long cur;
+     byName[n]=(byName.TryGetValue(n,out cur)?cur:0)+mem;
+    }catch{}finally{try{p.Dispose();}catch{}}
+   }
+   foreach(var kv in byName)procList.Add(new KeyValuePair<long,string>(kv.Value,kv.Key));
+   procList.Sort((a,b)=>b.Key.CompareTo(a.Key));
+  }catch{}
+  var topJson=new List<string>();
+  int limit=Math.Min(6,procList.Count);
+  for(int i=0;i<limit;i++){
+   long mb=(long)Math.Round(procList[i].Key/1048576.0);
+   topJson.Add("{\"name\":\""+EscapeJson(procList[i].Value)+"\",\"ramMb\":"+mb+"}");
+  }
+  Console.Write("{\"rxBytes\":"+rx+",\"txBytes\":"+tx+",\"procs\":["+string.Join(",",topJson)+"]}");
+  return 0;
+ }
+ static int ActiveWindow(){
+  IntPtr hwnd=GetForegroundWindow();
+  if(hwnd==IntPtr.Zero){Console.Write("{\"process\":\"\"}");return 0;}
+  int pid=0;
+  GetWindowThreadProcessId(hwnd,out pid);
+  string pname="";
+  if(pid>0){
+   try{using(var pr=Process.GetProcessById(pid)){pname=pr.ProcessName??"";}}catch{}
+  }
+  Console.Write("{\"process\":\""+EscapeJson(pname)+"\"}");
+  return 0;
+ }
+ static int NowPlaying(){
+  string foundApp=null,foundTitle=null;
+  int bestPrio=99;
+  EnumWindows(delegate(IntPtr window, IntPtr data){
+   if(!IsWindowVisible(window))return true;
+   int len=GetWindowTextLength(window);
+   if(len<=2||len>220)return true;
+   int pid=0;
+   GetWindowThreadProcessId(window,out pid);
+   if(pid<=0)return true;
+   string pname="";
+   try{using(var pr=Process.GetProcessById(pid)){pname=(pr.ProcessName??"").ToLowerInvariant();}}catch{return true;}
+   var sb=new StringBuilder(len+2);
+   GetWindowText(window,sb,sb.Capacity);
+   string title=sb.ToString().Trim();
+   if(string.IsNullOrEmpty(title))return true;
+   if(pname=="spotify"){
+    if(title!="Spotify"&&title!="Spotify Free"&&title!="Spotify Premium"&&title.Contains(" - ")){
+     if(1<bestPrio){bestPrio=1;foundApp="Spotify";foundTitle=title;}
+    }
+   }else if(pname=="melon"||pname=="applemusic"||pname=="foobar2000"||pname=="vlc"||pname=="potplayermini64"){
+    if(title.Length>3&&title.ToLowerInvariant()!=pname){
+     if(2<bestPrio){bestPrio=2;foundApp=CleanAppName(pname);foundTitle=title;}
+    }
+   }else if(pname=="chrome"||pname=="msedge"||pname=="whale"||pname=="brave"||pname=="firefox"){
+    string[] tags=new string[]{" - YouTube Music"," - YouTube"," - Twitch"," - 치지직"," - CHZZK"," - Netflix"," - Melon"," - 멜론"};
+    foreach(string tag in tags){
+     int idx=title.IndexOf(tag,StringComparison.OrdinalIgnoreCase);
+     if(idx>0){
+      string clean=title.Substring(0,idx).Trim();
+      // Strip leading notification count like "(1) "
+      if(clean.StartsWith("(")){int rp=clean.IndexOf(')');if(rp>0&&rp<6)clean=clean.Substring(rp+1).Trim();}
+      if(clean.Length>1&&3<bestPrio){bestPrio=3;foundApp=tag.Trim(' ','-');foundTitle=clean;}
+      break;
+     }
+    }
+   }
+   return bestPrio>1;
+  },IntPtr.Zero);
+  if(foundTitle!=null){
+   if(foundTitle.Length>80)foundTitle=foundTitle.Substring(0,80);
+   Console.Write("{\"app\":\""+EscapeJson(foundApp)+"\",\"title\":\""+EscapeJson(foundTitle)+"\"}");
+  }else{
+   Console.Write("{}");
+  }
+  return 0;
+ }
+ static int GetClipboardText(){
+  string text="";
+  var t=new Thread(()=>{
+   try{if(Clipboard.ContainsText())text=Clipboard.GetText()??"";}catch{}
+  });
+  t.SetApartmentState(ApartmentState.STA);
+  t.Start();
+  t.Join(2000);
+  if(text.Length>4000)text=text.Substring(0,4000);
+  Console.Write(Convert.ToBase64String(Encoding.UTF8.GetBytes(text)));
+  return 0;
  }
  static int Microphone(bool? requested){
   Device device;
@@ -228,6 +491,7 @@ class DeckAction {
  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
  [DllImport("user32.dll")] static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int size);
  [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr window);
+ [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int maxCount);
 
  static int OpenCode(){
   // Walk the desktop in Z order so multiple workspaces keep their current contents.
@@ -479,7 +743,7 @@ class DeckAction {
   string b64=Console.In.ReadToEnd().Trim();
   if(string.IsNullOrEmpty(b64))return 2;
   string text=Encoding.UTF8.GetString(Convert.FromBase64String(b64));
-  if(text.Length==0||text.Length>2000)return 2;
+  if(text.Length==0||text.Length>4000)return 2;
   bool ok=false;
   var t=new Thread(()=>{
    try{Clipboard.SetText(text);ok=true;}catch{}
@@ -504,9 +768,11 @@ class DeckAction {
  }
  static int Main(string[] args) {
   try {
+   Console.OutputEncoding=Encoding.UTF8;
    if(args[0]=="protect"||args[0]=="unprotect")return Protect(args[0]=="protect");
    if(args[0]=="cpu-temp")return CpuTemp();
    if(args[0]=="gpu-fallback")return GpuFallback();
+   if(args[0]=="net-procs")return NetAndProcs();
    if(args[0]=="extract-icon"&&args.Length==3)return ExtractIconPng(args[1],args[2],true);
    if(args[0]=="extract-file-icon"&&args.Length==3)return ExtractIconPng(args[1],args[2],false);
    var h=OpenInputDesktop(0,false,0x101);
@@ -519,6 +785,17 @@ class DeckAction {
    byte key;
    switch(args[0]){
     case "check":return 0;
+    case "timer":return 0;
+    case "active-window":return ActiveWindow();
+    case "now-playing":return NowPlaying();
+    case "audio-list":return AudioList();
+    case "audio-master":
+     if(args.Length!=2)return 2;
+     return AudioMaster(args[1]);
+    case "audio-app":
+     if(args.Length!=3)return 2;
+     return AudioApp(args[1],args[2]);
+    case "get-clipboard":return GetClipboardText();
     case "mic-status":return Microphone(null);
     case "mic":
      if(args.Length!=2 || (args[1]!="mute"&&args[1]!="unmute"))return 2;
