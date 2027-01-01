@@ -74,12 +74,92 @@ function limitLabel(label){
  if(label.endsWith('분'))return label.replace('분','m')
  return label
 }
-let wakeSentinel=null,wakeEnabled=false,dimEnabled=false
+let wakeSentinel=null,wakeEnabled=false,dimEnabled=false,hapticEnabled=true,alertThreshold=20,idleMinutes=0,autoSwitchLock=false
 try{
  wakeEnabled=localStorage.getItem('deck.wakelock')==='1'
  dimEnabled=localStorage.getItem('deck.dim')==='1'
+ if(localStorage.getItem('deck.haptic')==='0')hapticEnabled=false
+ const thr=Number(localStorage.getItem('deck.alertThreshold'))
+ if([0,10,20].includes(thr)&&localStorage.getItem('deck.alertThreshold')!==null)alertThreshold=thr
+ const idl=Number(localStorage.getItem('deck.idleMinutes'))
+ if([0,1,5,15].includes(idl))idleMinutes=idl
+ autoSwitchLock=localStorage.getItem('deck.autoLock')==='1'
 }catch{}
-function applyDim(){document.body.classList.toggle('dim-mode',dimEnabled)}
+function haptic(pattern=16){
+ if(!hapticEnabled||typeof navigator==='undefined'||typeof navigator.vibrate!=='function')return
+ try{navigator.vibrate(pattern)}catch{}
+}
+function playChime(kind='done'){
+ try{
+  const AC=window.AudioContext||window.webkitAudioContext
+  if(!AC)return
+  const ctx=new AC(),now=ctx.currentTime
+  const freqs=kind==='warn'?[660,520]:[523,659,784]
+  freqs.forEach((f,i)=>{
+   const osc=ctx.createOscillator(),gain=ctx.createGain()
+   osc.type='sine';osc.frequency.value=f
+   gain.gain.setValueAtTime(0.001,now+i*0.11)
+   gain.gain.exponentialRampToValueAtTime(0.08,now+i*0.11+0.02)
+   gain.gain.exponentialRampToValueAtTime(0.001,now+i*0.11+0.2)
+   osc.connect(gain);gain.connect(ctx.destination)
+   osc.start(now+i*0.11);osc.stop(now+i*0.11+0.22)
+  })
+  setTimeout(()=>{try{ctx.close()}catch{}},800)
+ }catch{}
+}
+let shiftIdx=0
+const SHIFT_PTS=[[0,0],[2,1],[1,-2],[-2,-1],[-1,2]]
+function applyPixelShift(){
+ const m=$('main')
+ if(!m)return
+ if(!dimEnabled){m.style.transform='';return}
+ const [x,y]=SHIFT_PTS[shiftIdx%SHIFT_PTS.length]
+ shiftIdx++
+ m.style.transform='translate('+x+'px,'+y+'px)'
+}
+setInterval(applyPixelShift,180000)
+let lastInteraction=Date.now(),idleActive=false
+function touchActivity(){
+ lastInteraction=Date.now()
+ if(idleActive){idleActive=false;$('#idle-overlay').hidden=true}
+}
+for(const ev of ['pointerdown','keydown','wheel'])window.addEventListener(ev,touchActivity,{passive:true})
+function syncIdleClock(){
+ const ov=$('#idle-overlay')
+ if(!ov)return
+ if(idleMinutes>0&&!dialog.open&&Date.now()-lastInteraction>=idleMinutes*60000){
+  idleActive=true
+  ov.hidden=false
+  ov.querySelector('.idle-clock').textContent=time(Date.now())
+  const meta=[]
+  const cards=state?availableCards().filter(cardVisible):[]
+  for(const c of cards.slice(0,3)){
+   if(c.limits?.[0])meta.push(c.title+' '+percent(c.limits[0]))
+  }
+  const hw=state?.hardware
+  if(hw?.gpu?.temp!=null)meta.push('GPU '+hw.gpu.temp+'°C')
+  else if(hw?.cpu?.temp!=null)meta.push('CPU '+hw.cpu.temp+'°C')
+  ov.querySelector('.idle-meta').textContent=meta.join(' · ')
+ }else if(idleActive&&idleMinutes===0){
+  idleActive=false;ov.hidden=true
+ }
+}
+setInterval(syncIdleClock,5000)
+if(navigator.getBattery){
+ navigator.getBattery().then(bat=>{
+  const showBat=()=>{
+   const el=$('#bat-foot')
+   if(!el)return
+   const pct=Math.round((bat.level||0)*100)
+   el.hidden=false
+   el.textContent=(bat.charging?'⚡ ':'🔋 ')+pct+'%'
+  }
+  showBat()
+  bat.addEventListener('levelchange',showBat)
+  bat.addEventListener('chargingchange',showBat)
+ }).catch(()=>{})
+}
+function applyDim(){document.body.classList.toggle('dim-mode',dimEnabled);applyPixelShift()}
 async function syncWakeLock(announce=false){
  if(!wakeEnabled){
   if(wakeSentinel){try{await wakeSentinel.release()}catch{};wakeSentinel=null}
@@ -157,7 +237,7 @@ function applyPanels(){
  $('#monitor').hidden=!hasPc
  $('#cards').hidden=!hasAi
  $('#keys').hidden=!hasKeys
- $('header').after(panelEl(first),panelEl(second))
+ $('#now-bar').after(panelEl(first),panelEl(second))
  document.body.dataset.panels=panels.join('-')
  document.body.classList.toggle('has-pc',hasPc)
  document.body.classList.toggle('has-ai',hasAi)
@@ -184,7 +264,7 @@ function setPanels(next,announce=false){
   localStorage.setItem('deck.order',panels[0]==='ai'?'cards':'keys')
  }catch{}
  applyPanels()
- if(state){renderCards();renderMonitor()}
+ if(state){renderCards();renderMonitor();renderNowBar()}
  if(announce)toast(t('화면 구성','screenLayout')+': '+panelMeta(panels[0]).short+' · '+panelMeta(panels[1]).short)
  return true
 }
@@ -362,7 +442,7 @@ function applyGauge(){
  const mode=gaugeMode==='auto'?(smallScreen.matches?'bar':theme==='industrial'?'led':'ring'):gaugeMode
  document.documentElement.dataset.gauge=mode
  document.body.dataset.gauge=mode
- if(state){renderCards();renderMonitor()}
+ if(state){renderCards();renderMonitor();renderNowBar()}
 }
 smallScreen.addEventListener('change',applyGauge)
 let theme='graphite'
@@ -396,7 +476,16 @@ function openDisplayModal(){
   '</div><p class="panel-sub">'+esc(t('열려 있는 화면에서 AI 잔여량을 자동으로 다시 조회하는 간격입니다. PC 리소스는 실시간 갱신됩니다.','refreshSub'))+'</p>'+
   '<h2>'+esc(t('거치대 모드','dockedTitle'))+'</h2><div class="dock-options">'+
   '<button type="button" id="toggle-wake" aria-pressed="'+wakeEnabled+'"><i data-i="sun"></i>'+esc(t('화면 켜짐 유지','wakeLock'))+'</button>'+
-  '<button type="button" id="toggle-dim" aria-pressed="'+dimEnabled+'"><i data-i="moon"></i>'+esc(t('야간 감광 (OLED)','oledDim'))+'</button></div>'+
+  '<button type="button" id="toggle-dim" aria-pressed="'+dimEnabled+'"><i data-i="moon"></i>'+esc(t('야간 감광 (OLED)','oledDim'))+'</button>'+
+  '<button type="button" id="toggle-haptic" aria-pressed="'+hapticEnabled+'"><i data-i="bell"></i>'+(lang==='en'?'Haptic Vibration':'햅틱 진동')+'</button>'+
+  '<button type="button" id="cycle-idle" aria-pressed="'+(idleMinutes>0)+'"><i data-i="clock"></i>'+(lang==='en'?'Idle Clock: ':'유휴 시계: ')+(idleMinutes?idleMinutes+(lang==='en'?'m':'분'):(lang==='en'?'Off':'꺼짐'))+'</button></div>'+
+  '<h2>'+(lang==='en'?'Alerts & AI Agent Hook':'알림 · AI 에이전트 훅')+'</h2><div class="refresh-options" id="alert-options">'+
+  [[0,lang==='en'?'Off':'꺼짐'],[20,'≤ 20%'],[10,'≤ 10%']].map(([v,lbl])=>'<button type="button" data-alert="'+v+'" aria-pressed="'+(alertThreshold===v)+'">'+lbl+'</button>').join('')+
+  '</div><p class="panel-sub">'+(lang==='en'?'Alerts when paid AI quotas drop below threshold or an agent hook fires.':'유료 AI 잔여량이 기준 이하로 떨어지거나 AI 에이전트 완료/승인 훅이 오면 알림을 띄웁니다.')+'</p>'+
+  (state?.local?'<div class="hook-box"><div class="hook-row"><button type="button" id="test-agent-ev"><i data-i="bell"></i>'+(lang==='en'?'Test Notification':'테스트 알림')+'</button><button type="button" id="copy-hook-cmd"><i data-i="copy"></i>'+(lang==='en'?'Copy Hook Command':'Claude 훅 명령 복사')+'</button></div></div>'+
+  '<h2>'+(lang==='en'?'Backup & Restore':'설정 백업 · 복원')+'</h2><div class="dock-options">'+
+  '<button type="button" id="backup-export"><i data-i="download"></i>'+(lang==='en'?'Export Backup':'백업 다운로드')+'</button>'+
+  '<label class="dock-file-btn"><i data-i="upload"></i><span>'+(lang==='en'?'Import Backup':'백업 불러오기')+'</span><input id="backup-file" type="file" accept=".json" hidden></label></div><div id="backup-preview"></div>':'')+
   '<h2>'+esc(t('언어 / Language','langTitle'))+'</h2><div class="dock-options">'+
   '<button type="button" data-lang="ko" aria-pressed="'+(lang==='ko')+'">한국어</button>'+
   '<button type="button" data-lang="en" aria-pressed="'+(lang==='en')+'">English</button></div>'+
@@ -471,6 +560,69 @@ function openDisplayModal(){
   $('#toggle-dim')?.setAttribute('aria-pressed',String(dimEnabled))
   toast(dimEnabled?t('야간 감광(OLED) 켜짐','dimOn'):t('야간 감광(OLED) 해제','dimOff'))
  }
+ $('#toggle-haptic').onclick=()=>{
+  hapticEnabled=!hapticEnabled
+  try{localStorage.setItem('deck.haptic',hapticEnabled?'1':'0')}catch{}
+  $('#toggle-haptic')?.setAttribute('aria-pressed',String(hapticEnabled))
+  if(hapticEnabled)haptic(25)
+  toast(hapticEnabled?'햅틱 진동 켜짐':'햅틱 진동 꺼짐')
+ }
+ $('#cycle-idle').onclick=()=>{
+  const steps=[0,1,5,15]
+  idleMinutes=steps[(steps.indexOf(idleMinutes)+1)%steps.length]
+  try{localStorage.setItem('deck.idleMinutes',String(idleMinutes))}catch{}
+  const btn=$('#cycle-idle')
+  if(btn){
+   btn.setAttribute('aria-pressed',String(idleMinutes>0))
+   btn.innerHTML='<i data-i="clock"></i>'+(lang==='en'?'Idle Clock: ':'유휴 시계: ')+(idleMinutes?idleMinutes+(lang==='en'?'m':'분'):(lang==='en'?'Off':'꺼짐'))
+   icons()
+  }
+  toast(idleMinutes?'유휴 시계: '+idleMinutes+'분 후 전환':'유휴 시계 꺼짐')
+ }
+ panel.querySelectorAll('[data-alert]').forEach(btn=>btn.onclick=()=>{
+  alertThreshold=Number(btn.dataset.alert)
+  try{localStorage.setItem('deck.alertThreshold',String(alertThreshold))}catch{}
+  panel.querySelectorAll('[data-alert]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.alert)===alertThreshold)))
+  toast(alertThreshold?'AI 잔여량 '+alertThreshold+'% 이하 시 알림':'AI 임박 알림 꺼짐')
+ })
+ $('#test-agent-ev')?.addEventListener('click',async()=>{
+  try{
+   await api('agent-event',{agent:'Claude Code',status:'approval',message:'작업 승인 대기 테스트 알림입니다',app:'code'})
+   toast('테스트 알림을 보냈습니다')
+  }catch{toast('알림 전송 실패')}
+ })
+ $('#copy-hook-cmd')?.addEventListener('click',async()=>{
+  if(!state?.hookCmd)return
+  try{await navigator.clipboard.writeText(state.hookCmd+' --status approval --agent "Claude Code" --app code');toast('훅 명령을 클립보드에 복사했습니다')}
+  catch{toast('복사하지 못했습니다')}
+ })
+ $('#backup-export')?.addEventListener('click',()=>{
+  const a=document.createElement('a')
+  a.href='/backup/export';a.download='ai-deck-backup.aideck.json'
+  document.body.appendChild(a);a.click();a.remove()
+  toast('설정 백업 파일을 다운로드합니다')
+ })
+ $('#backup-file')?.addEventListener('change',async e=>{
+  const f=e.target.files?.[0]
+  if(!f)return
+  try{
+   const data=JSON.parse(await f.text())
+   const r=await fetch('/backup/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data,dryRun:true})})
+   const res=await r.json()
+   if(!r.ok)return toast(res.error||'올바른 백업 파일이 아닙니다')
+   const box=$('#backup-preview')
+   const warns=res.reviewItems||[]
+   box.innerHTML='<div class="backup-review"><b>복원 미리보기</b><p>페이지 '+res.pages+'개 · '+res.gridSize+'칸 · 커스텀 버튼 '+res.customCount+'개'+(res.skipped?.length?' (제외 '+res.skipped.length+'개)':'')+'</p>'+
+    (warns.length?'<div class="backup-warns"><small>보안 확인: 아래 로컬 경로·단축키·텍스트가 포함됩니다</small><ul>'+warns.slice(0,8).map(w=>'<li>['+esc(w.kind)+'] '+esc(w.title)+': '+esc(String(w.target).slice(0,40))+'</li>').join('')+'</ul></div>':'')+
+    '<div class="login-actions"><button type="button" id="confirm-import">확인 및 복원</button><button type="button" id="cancel-import">취소</button></div></div>'
+   $('#cancel-import').onclick=()=>{box.innerHTML='';$('#backup-file').value=''}
+   $('#confirm-import').onclick=async()=>{
+    const r2=await fetch('/backup/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data,dryRun:false})})
+    if(!r2.ok)return toast('복원 실패')
+    box.innerHTML='';await update();toast('설정을 복원했습니다')
+   }
+  }catch{toast('백업 파일을 읽지 못했습니다')}
+ })
  panel.querySelectorAll('[data-lang]').forEach(btn=>btn.onclick=()=>{
   lang=btn.dataset.lang
   try{localStorage.setItem('deck.lang',lang)}catch{}
@@ -530,6 +682,29 @@ function tempPill(temp,fallback,tip=''){
  }
  return '<span class="plan temp-pill none"'+(tip?' title="'+esc(tip)+'"':'')+'>'+esc(fallback)+'</span>'
 }
+function sparklineSvg(vals,maxVal=100){
+ if(!Array.isArray(vals)||vals.length<2)return ''
+ const pts=vals.map((v,i)=>{
+  const x=(i/(vals.length-1))*100
+  const y=20-Math.min(1,Math.max(0,v/maxVal))*18
+  return x.toFixed(1)+','+y.toFixed(1)
+ }).join(' ')
+ return '<svg class="sparkline" viewBox="0 0 100 22" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="'+pts+'"/></svg>'
+}
+function formatEta(ms){
+ if(!Number.isFinite(ms)||ms<=0)return ''
+ const m=Math.max(1,Math.round(ms/60000))
+ const h=Math.floor(m/60),rm=m%60
+ if(lang==='en')return '~'+(h?h+'h ':'')+rm+'m left at pace'
+ return '현재 속도 약 '+(h?h+'시간 ':'')+rm+'분 뒤 소진'
+}
+function openTopProcsModal(){
+ const procs=state?.hardware?.procs||[]
+ panel.dataset.view='procs'
+ panel.innerHTML='<h2>'+(lang==='en'?'Top Memory Processes':'메모리 상위 프로세스 TOP 6')+'</h2><p class="panel-sub">'+(lang==='en'?'Read-only snapshot of top RAM usage on PC.':'PC에서 메모리를 가장 많이 사용 중인 프로세스입니다 (읽기 전용).')+'</p>'+
+  (procs.length?'<div class="proc-list">'+procs.map((p,i)=>'<div class="proc-row"><span>'+(i+1)+'. <b>'+esc(p.name)+'</b></span><small>'+p.ramMb.toLocaleString()+' MB</small></div>').join('')+'</div>':'<p class="panel-sub">프로세스 정보를 수집 중입니다…</p>')
+ dialog.showModal()
+}
 function renderMonitor(){
  const el=$('#monitor')
  if(!panels.includes('pc')||!state){el.hidden=true;return}
@@ -538,54 +713,56 @@ function renderMonitor(){
   cpu:{load:state.cpu||0,model:'CPU',threads:0,clockGhz:null,temp:null,tempSource:null},
   gpu:null,
   ram:{percent:state.ram||0,usedGb:null,totalGb:null},
-  disk:null
+  disk:null,network:{rxMbps:0,txMbps:0},procs:[],overheat:{cpu:false,gpu:false,any:false},history:{cpu:[],gpu:[]}
  }
- const cpu=hw.cpu,gpu=hw.gpu,ram=hw.ram,disk=hw.disk
+ const cpu=hw.cpu,gpu=hw.gpu,ram=hw.ram,disk=hw.disk,net=hw.network||{rxMbps:0,txMbps:0}
  const cpuSub=[cpu.threads?(lang==='en'?cpu.threads+'T':cpu.threads+'스레드'):'',cpu.clockGhz?cpu.clockGhz+'GHz':''].filter(Boolean).join(' · ')||(lang==='en'?'Processor':'프로세서')
- const cpuTempNote=Number.isFinite(cpu.temp)?t('온도','temp')+' '+cpu.temp+'°C'+(cpu.tempSource?' · '+cpu.tempSource:''):t('온도 센서 미연동','tempSensorOff')
+ const cpuTempNote=Number.isFinite(cpu.temp)?t('온도','temp')+' '+cpu.temp+'°C'+(hw.overheat?.cpu?' · 과열 주의':cpu.tempSource?' · '+cpu.tempSource:''):t('온도 센서 미연동','tempSensorOff')
  const gpuMeta=gpu?([Number.isFinite(gpu.powerW)?gpu.powerW+'W':'',Number.isFinite(gpu.fan)?(lang==='en'?'Fan ':'팬 ')+gpu.fan+'%':''].filter(Boolean).join(' · ')||'GPU'):t('GPU 센서 미연동','gpuMissing')
  const gpuPrimary=gpu?(Number.isFinite(gpu.load)?gpu.load:(Number.isFinite(gpu.temp)?gpu.temp:null)):null
  const gpuPrimaryUnit=gpu&&!Number.isFinite(gpu.load)&&Number.isFinite(gpu.temp)?'°C':'%'
  const gpuPrimaryLabel=gpu&&!Number.isFinite(gpu.load)&&Number.isFinite(gpu.temp)?t('온도','temp'):t('사용률','usage')
- const gpuReset=gpu?(Number.isFinite(gpu.temp)?t('온도','temp')+' '+gpu.temp+'°C'+(Number.isFinite(gpu.fan)?' · '+(lang==='en'?'Fan ':'팬 ')+gpu.fan+'%':''):(lang==='en'?'Live GPU':'실시간 측정')):t('NVIDIA / 센서 필요','gpuNeed')
+ const gpuReset=gpu?(Number.isFinite(gpu.temp)?t('온도','temp')+' '+gpu.temp+'°C'+(hw.overheat?.gpu?' · 과열 주의':Number.isFinite(gpu.fan)?' · '+(lang==='en'?'Fan ':'팬 ')+gpu.fan+'%':''):(lang==='en'?'Live GPU':'실시간 측정')):t('NVIDIA / 센서 필요','gpuNeed')
  const ramMeta=Number.isFinite(ram.usedGb)&&Number.isFinite(ram.totalGb)?ram.usedGb+' / '+ram.totalGb+' GB '+(lang==='en'?'used':'사용 중'):t('메모리','memory')
  const ramFree=Number.isFinite(ram.usedGb)&&Number.isFinite(ram.totalGb)?t('여유','freeLabel')+' '+Math.max(0,ram.totalGb-ram.usedGb).toFixed(1)+' GB':t('메모리','memory')
+ const netStr='↓'+net.rxMbps.toFixed(1)+' ↑'+net.txMbps.toFixed(1)+' Mbps'
  const items=[
   {
    source:0,icon:'cpu',title:'CPU',sub:cpu.model||'CPU',
-   leftText:cpuSub,
+   leftText:cpuSub,overheat:!!hw.overheat?.cpu,
    badge:tempPill(cpu.temp,t('온도 미제공','tempMissing'),'Windows 기본 센서가 없을 때 LibreHardwareMonitor를 실행하면 CPU 온도가 표시됩니다'),
    primary:cpu.load,primaryText:cpu.load+'<em>%</em>',primaryLabel:t('사용률','usage'),
-   reset:cpuTempNote,
+   reset:cpuTempNote,spark:sparklineSvg(hw.history?.cpu),
    secLabel:lang==='en'?'CPU Temp':'CPU 온도',secText:Number.isFinite(cpu.temp)?cpu.temp+'°C':'—',secBar:Number.isFinite(cpu.temp)?Math.min(100,cpu.temp):0,
    secSub:Number.isFinite(cpu.temp)?(lang==='en'?'Live sensor':'실시간 센서'):t('LHM 실행 시 표시','lhmHint')
   },
   {
    source:1,icon:'gpu',title:'GPU',sub:gpu?gpu.name:(lang==='en'?'N/A':'미연동'),
-   leftText:gpuMeta,
+   leftText:gpuMeta,overheat:!!hw.overheat?.gpu,
    badge:tempPill(gpu?.temp,gpu?t('온도 미제공','tempMissing'):t('센서 없음','tempMissing')),
    primary:gpuPrimary??0,primaryText:gpuPrimary!==null?gpuPrimary+'<em>'+gpuPrimaryUnit+'</em>':'—',primaryLabel:gpuPrimaryLabel,
-   reset:gpuReset,
+   reset:gpuReset,spark:sparklineSvg(hw.history?.gpu),
    secLabel:'VRAM',secText:Number.isFinite(gpu?.vramPercent)?gpu.vramPercent+'%':'—',secBar:gpu?.vramPercent??0,
    secSub:Number.isFinite(gpu?.vramUsedGb)&&Number.isFinite(gpu?.vramTotalGb)?gpu.vramUsedGb+' / '+gpu.vramTotalGb+' GB':'—'
   },
   {
    source:2,icon:'memory-stick',title:'RAM',sub:Number.isFinite(ram.totalGb)?ram.totalGb+' GB':t('메모리','memory'),
-   leftText:ramMeta,
+   leftText:ramMeta,overheat:false,
    badge:'<span class="plan">'+ram.percent+'%</span>',
    primary:ram.percent,primaryText:ram.percent+'<em>%</em>',primaryLabel:t('메모리','memory'),
-   reset:ramFree,
+   reset:ramFree,spark:'',
    secLabel:disk?disk.drive+' '+t('디스크','diskLabel'):t('디스크','diskLabel'),secText:disk?disk.percent+'%':'—',secBar:disk?disk.percent:0,
-   secSub:disk?disk.usedGb+' / '+disk.totalGb+' GB':'—'
+   secSub:(disk?disk.usedGb+'/'+disk.totalGb+'GB · ':'')+netStr
   }
  ]
- el.innerHTML=items.map(it=>'<article data-source="'+it.source+'"><div class="identity"><div class="row"><i data-i="'+it.icon+'"></i><b>'+esc(it.title)+'</b><div class="space"></div><span class="sub">'+esc(it.sub)+'</span></div>'+
+ el.innerHTML=items.map(it=>'<article data-source="'+it.source+'"'+(it.overheat?' data-overheat="true"':'')+' title="'+(lang==='en'?'Click for top processes':'클릭하면 메모리 상위 프로세스 보기')+'"><div class="identity"><div class="row"><i data-i="'+it.icon+'"></i><b>'+esc(it.title)+'</b><div class="space"></div><span class="sub">'+esc(it.sub)+'</span></div>'+
   '<div class="account-line"><div class="account" title="'+esc(it.leftText)+'">'+esc(it.leftText)+'</div>'+it.badge+'</div></div>'+
   '<div class="meter">'+gaugeVal(it.primary)+'<strong>'+it.primaryText+'</strong><small>'+esc(it.primaryLabel)+'</small></div>'+
-  '<div class="primary-bar"><div></div></div><div class="reset">'+esc(it.reset)+'</div>'+
+  '<div class="primary-bar"><div></div></div><div class="reset">'+esc(it.reset)+it.spark+'</div>'+
   '<div class="week">'+esc(it.secLabel)+'<span>'+esc(it.secText)+'</span></div><div class="track"><div></div></div><div class="sub">'+esc(it.secSub)+'</div></article>').join('')
  el.querySelectorAll('.primary-bar div').forEach((d,i)=>d.style.width=Math.min(100,Math.max(0,items[i].primary))+'%')
  el.querySelectorAll('.track div').forEach((d,i)=>d.style.width=Math.min(100,Math.max(0,items[i].secBar))+'%')
+ el.onclick=openTopProcsModal
  icons()
 }
 function renderCards(){
@@ -660,9 +837,12 @@ function card(c,i){
    '<div class="tier-box unknown"><strong>'+esc(t('미확인','미확인'))+'</strong><small>'+esc(t('화면 설정에서 유료/무료 계정을 선택하세요','choosePlanHint'))+'</small></div></article>'
  }
  const errSuffix=c.time?(lang==='en'?' · '+time(c.time):' · '+time(c.time)+' 기준'):''
+ const etaTxt=c.etaMs?formatEta(c.etaMs):''
+ const sparkHtml=sparklineSvg(c.spark,100)
+ const subLine=etaTxt?etaTxt:(b?reset(b):'—')
  return '<article data-source="'+i+'"'+(c.cached?' data-cached="true"':'')+'>'+head+
  '<div class="meter">'+gauge(a)+'<strong>'+percent(a).replace('%','<em>%</em>')+'</strong><small>'+esc(a?limitLabel(a.label):'')+'</small></div>'+
- '<div class="primary-bar"><div></div></div><div class="reset">'+(err?err+errSuffix:reset(a))+'</div><div class="week">'+esc(b?limitLabel(b.label):t('추가 한도','extraLimit'))+'<span>'+percent(b)+'</span></div><div class="track"><div></div></div><div class="sub">'+(b?reset(b):'—')+'</div></article>'
+ '<div class="primary-bar"><div></div></div><div class="reset">'+(err?err+errSuffix:reset(a))+sparkHtml+'</div><div class="week">'+esc(b?limitLabel(b.label):t('추가 한도','extraLimit'))+'<span>'+percent(b)+'</span></div><div class="track"><div></div></div><div class="sub">'+esc(subLine)+'</div></article>'
 }
 $('#cards').onclick=e=>{
  const btn=e.target.closest('[data-switch]')
@@ -831,40 +1011,290 @@ $('#accounts').onclick=()=>{
  dialog.showModal()
 }
 dialog.addEventListener('close',()=>{delete panel.dataset.view;editingLabel=null})
+let sse=null,sseConnected=false,lastAutoPage=null,lastAgentId=null,lastTimerFinish=0
+const alertedQuotas=new Set()
+
+function fmtMmSs(sec){
+ const s=Math.max(0,Math.floor(sec||0))
+ return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')
+}
+function liveTimerSec(tObj){
+ if(!tObj)return 1500
+ if(tObj.running&&tObj.endAt)return Math.max(0,Math.ceil((tObj.endAt-Date.now())/1000))
+ return Math.max(0,tObj.remainingSec||0)
+}
+function renderAgentBanner(){
+ const bar=$('#agent-banner')
+ if(!bar||!state)return
+ const evs=state.agentEvents||[]
+ if(!evs.length){bar.hidden=true;bar.innerHTML='';return}
+ const ev=evs[0]
+ const icon=ev.status==='approval'?'shield':ev.status==='done'?'sparkles':ev.status==='error'?'bell':'bell'
+ const tag=ev.status==='approval'?'승인 대기':ev.status==='done'?'작업 완료':ev.status==='error'?'오류':'알림'
+ bar.hidden=false
+ bar.className='agent-banner st-'+esc(ev.status)
+ bar.innerHTML='<i data-i="'+icon+'"></i><span class="ag-badge">'+tag+'</span><b>'+esc(ev.agent)+'</b><span class="ag-msg">'+esc(ev.message)+'</span>'+
+  (!state.readOnly?'<button type="button" class="ag-open" data-focus-app="'+esc(ev.app)+'">PC 창 열기</button>':'')+
+  '<button type="button" class="ag-close" data-dismiss-ev="'+esc(ev.id)+'" aria-label="닫기">×</button>'
+ bar.querySelector('[data-focus-app]')?.addEventListener('click',async b=>{
+  haptic(18)
+  try{await api('agent-event/focus',{app:ev.app});toast('PC 창을 앞으로 가져왔습니다')}catch{toast('PC 창 전환 실패')}
+ })
+ bar.querySelector('[data-dismiss-ev]')?.addEventListener('click',async()=>{
+  try{await api('agent-event/dismiss',{id:ev.id})}catch{}
+ })
+ icons()
+}
+function renderNowBar(){
+ const bar=$('#now-bar')
+ if(!bar||!state)return
+ const np=state.nowPlaying
+ const tm=state.timer
+ const showTm=tm&&(tm.running||tm.remainingSec<tm.durationSec||tm.finishedAt)
+ if(!panels.includes('keys')||(!np&&!showTm)){bar.hidden=true;bar.innerHTML='';return}
+ bar.hidden=false
+ const mediaHtml=np
+  ?'<div class="now-media"><span class="now-app">'+esc(np.app)+'</span><span class="now-title" title="'+esc(np.title)+'">'+esc(np.title)+'</span>'+
+   (!state.readOnly?'<div class="now-ctl"><button type="button" data-quick="prev" aria-label="이전 곡">⏮</button><button type="button" data-quick="play" aria-label="재생/일시정지">⏯</button><button type="button" data-quick="next" aria-label="다음 곡">⏭</button></div>':'')+
+   '</div>'
+  :''
+ const tmSec=liveTimerSec(tm)
+ const tmHtml=showTm
+  ?'<button type="button" id="now-timer-pill" class="now-timer'+(tm.running?' running':tm.finishedAt?' done':'')+'"><i data-i="timer"></i><span>'+fmtMmSs(tmSec)+'</span></button>'
+  :''
+ bar.innerHTML=mediaHtml+tmHtml
+ bar.querySelectorAll('[data-quick]').forEach(btn=>btn.onclick=async()=>{
+  haptic(14)
+  try{await api('run',{key:btn.dataset.quick,id:crypto.randomUUID()})}catch{}
+ })
+ bar.querySelector('#now-timer-pill')?.addEventListener('click',openTimerModal)
+ icons()
+}
+function syncTimerVisual(){
+ if(!state?.timer)return
+ const tm=state.timer
+ const sec=liveTimerSec(tm)
+ const txt=fmtMmSs(sec)
+ document.querySelectorAll('#keys button[data-key=timer]').forEach(btn=>{
+  btn.dataset.timerState=tm.running?'running':tm.finishedAt?'done':'idle'
+  let badge=btn.querySelector('.timer-badge')
+  if(tm.running||tm.remainingSec<tm.durationSec||tm.finishedAt){
+   if(!badge){badge=document.createElement('em');badge.className='timer-badge';btn.appendChild(badge)}
+   badge.textContent=txt
+  }else if(badge){badge.remove()}
+ })
+ const pill=$('#now-timer-pill span')
+ if(pill)pill.textContent=txt
+}
+setInterval(syncTimerVisual,1000)
+
+function openTimerModal(){
+ if(!state||state.readOnly)return toast('보기 전용 기기에서는 제어할 수 없습니다')
+ const tm=state.timer||{running:false,durationSec:1500,remainingSec:1500}
+ panel.dataset.view='timer'
+ panel.innerHTML='<h2>포모도로 · 카운트다운 타이머</h2><div class="timer-big" id="tm-big">'+fmtMmSs(liveTimerSec(tm))+'</div>'+
+  '<div class="dock-options"><button type="button" id="tm-toggle">'+(tm.running?'일시정지':'시작')+'</button><button type="button" id="tm-reset">초기화</button></div>'+
+  '<h3>프리셋 시간</h3><div class="refresh-options">'+[5,10,15,25,45,60].map(m=>'<button type="button" data-tset="'+m+'">'+m+'분</button>').join('')+'</div>'
+ $('#tm-toggle').onclick=async()=>{haptic(16);const r=await api('timer',{action:'toggle'});state.timer=r.timer;syncTimerVisual();openTimerModal()}
+ $('#tm-reset').onclick=async()=>{haptic(16);const r=await api('timer',{action:'reset'});state.timer=r.timer;syncTimerVisual();openTimerModal()}
+ panel.querySelectorAll('[data-tset]').forEach(b=>b.onclick=async()=>{
+  haptic(16);const r=await api('timer',{action:'set',minutes:Number(b.dataset.tset)});state.timer=r.timer;syncTimerVisual();openTimerModal()
+ })
+ if(!dialog.open)dialog.showModal()
+}
+async function openMixerModal(){
+ if(!state)return
+ panel.dataset.view='mixer'
+ panel.innerHTML='<h2>앱별 오디오 믹서</h2><p class="panel-sub">마스터 볼륨과 실행 중인 Windows 앱 소리를 개별 조절합니다.</p><div id="mixer-body"><p class="panel-sub">오디오 장치 조회 중…</p></div>'
+ dialog.showModal()
+ try{
+  const data=await api('audio/list')
+  renderMixerBody(data)
+ }catch{$('#mixer-body').innerHTML='<p class="panel-sub">오디오 믹서를 불러오지 못했습니다 (PC 잠금 확인)</p>'}
+}
+function renderMixerBody(data){
+ const body=$('#mixer-body')
+ if(!body)return
+ const m=data?.master||{volume:0,muted:false}
+ const sessions=data?.sessions||[]
+ const dis=state?.readOnly?' disabled':''
+ body.innerHTML='<div class="mix-row master"><div class="mix-head"><b>마스터 볼륨</b><span>'+m.volume+'%</span></div>'+
+  '<div class="mix-ctrl"><button type="button" class="mix-mute" data-m-mute="'+(!m.muted)+'"'+dis+'>'+(m.muted?'🔇':'🔊')+'</button>'+
+  '<input type="range" min="0" max="100" value="'+m.volume+'" id="mix-master"'+dis+'></div></div>'+
+  (sessions.length?sessions.map(s=>'<div class="mix-row"><div class="mix-head"><b>'+esc(s.name)+(s.active?' <i class="mix-dot"></i>':'')+'</b><span>'+s.volume+'%</span></div>'+
+   '<div class="mix-ctrl"><button type="button" class="mix-mute" data-a-pid="'+s.pid+'" data-a-mute="'+(!s.muted)+'"'+dis+'>'+(s.muted?'🔇':'🔊')+'</button>'+
+   '<input type="range" min="0" max="100" value="'+s.volume+'" data-a-range="'+s.pid+'"'+dis+'></div></div>').join(''):'<p class="panel-sub">현재 오디오를 재생 중인 앱이 없습니다.</p>')
+ let tmr=null
+ const masterRange=$('#mix-master')
+ if(masterRange)masterRange.oninput=e=>{
+  const v=Number(e.target.value)
+  masterRange.closest('.mix-row').querySelector('span').textContent=v+'%'
+  clearTimeout(tmr);tmr=setTimeout(()=>api('audio/master',{volume:v}).catch(()=>{}),90)
+ }
+ body.querySelector('[data-m-mute]')?.addEventListener('click',async e=>{
+  haptic(14)
+  const r=await api('audio/master',{muted:e.currentTarget.dataset.mMute==='true'}).catch(()=>null)
+  if(r?.audio)renderMixerBody(r.audio)
+ })
+ body.querySelectorAll('[data-a-range]').forEach(inp=>inp.oninput=e=>{
+  const pid=Number(inp.dataset.aRange),v=Number(e.target.value)
+  inp.closest('.mix-row').querySelector('span').textContent=v+'%'
+  clearTimeout(tmr);tmr=setTimeout(()=>api('audio/app',{pid,volume:v}).catch(()=>{}),90)
+ })
+ body.querySelectorAll('[data-a-mute]').forEach(btn=>btn.onclick=async()=>{
+  haptic(14)
+  const pid=Number(btn.dataset.aPid),muted=btn.dataset.aMute==='true'
+  const r=await api('audio/app',{pid,muted}).catch(()=>null)
+  if(r?.audio)renderMixerBody(r.audio)
+ })
+}
+function openClipboardModal(){
+ if(!state)return
+ if(state.readOnly)return toast('보기 전용 기기에서는 클립보드를 사용할 수 없습니다')
+ if(!state.local&&!state.clipboardEnabled)return toast('PC 폰 연결 설정에서 클립보드 공유가 꺼져 있습니다')
+ panel.dataset.view='clip'
+ panel.innerHTML='<h2>PC · 폰 클립보드 공유</h2><p class="panel-sub">같은 사설망에서 링크나 텍스트를 주고받습니다 (자동 붙여넣기 안 함).</p>'+
+  '<div class="clip-box"><button type="button" id="clip-pull"><i data-i="download"></i>PC 클립보드 가져오기</button>'+
+  '<textarea id="clip-text" rows="4" maxlength="4000" placeholder="PC로 보낼 텍스트를 입력하거나 위 버튼으로 PC 클립보드를 가져오세요…"></textarea>'+
+  '<div class="dock-options"><button type="button" id="clip-push"><i data-i="upload"></i>PC 클립보드로 전송</button><button type="button" id="clip-copy-local"><i data-i="copy"></i>이 기기에 복사</button></div></div>'
+ $('#clip-pull').onclick=async()=>{
+  try{
+   const r=await api('clipboard/get')
+   $('#clip-text').value=r.text||''
+   toast(r.text?'PC 클립보드를 가져왔습니다':'PC 클립보드가 비어 있습니다')
+  }catch{toast('PC가 잠겨 있거나 가져오지 못했습니다')}
+ }
+ $('#clip-push').onclick=async()=>{
+  const text=$('#clip-text').value
+  if(!text.trim())return toast('보낼 텍스트를 입력하세요')
+  try{await api('clipboard/set',{text});haptic(18);toast('PC 클립보드로 전송했습니다')}
+  catch{toast('전송하지 못했습니다')}
+ }
+ $('#clip-copy-local').onclick=async()=>{
+  const text=$('#clip-text').value
+  if(!text)return toast('복사할 내용이 없습니다')
+  try{await navigator.clipboard.writeText(text);toast('이 기기 클립보드에 복사했습니다')}
+  catch{toast('브라우저 복사 권한을 확인하세요')}
+ }
+ icons();dialog.showModal()
+}
+$('#mixer-btn').onclick=openMixerModal
+$('#clip-btn').onclick=openClipboardModal
+
+function checkAlerts(nextState){
+ // 1. Timer finished alert
+ if(nextState.timer?.finishedAt&&nextState.timer.finishedAt>lastTimerFinish){
+  const firstRun=lastTimerFinish===0
+  lastTimerFinish=nextState.timer.finishedAt
+  if(!firstRun&&Date.now()-nextState.timer.finishedAt<10000){
+   haptic([60,50,60]);playChime('done');toast('포모도로 타이머가 완료되었습니다!')
+  }
+ }
+ // 2. New AI agent event alert
+ const topEv=nextState.agentEvents?.[0]
+ if(topEv&&topEv.id!==lastAgentId){
+  const hadPrev=lastAgentId!==null
+  lastAgentId=topEv.id
+  if(hadPrev&&Date.now()-topEv.time<15000){
+   haptic([40,40,40]);playChime(topEv.status==='approval'?'warn':'done')
+   toast(topEv.agent+': '+topEv.message)
+  }
+ }
+ // 3. Low AI quota threshold alert (paid cards only)
+ if(alertThreshold>0&&nextState.accountGroups){
+  for(const c of availableCards()){
+   if(c.isFree||!c.limits?.[0])continue
+   const v=left(c.limits[0])
+   if(v===null||v>alertThreshold)continue
+   const key=sourceId(c)+':'+(c.limits[0].reset||'none')+':'+alertThreshold
+   if(!alertedQuotas.has(key)){
+    alertedQuotas.add(key)
+    haptic([35,45,35]);playChime('warn')
+    toast(c.title+' 잔여량이 '+Math.round(v)+'% 남았습니다!')
+   }
+  }
+ }
+}
+function applyState(nextState){
+ state=nextState
+ const {cards,cpu,ram,pc,local,paired}=state
+ $('#phone').hidden=!local
+ $('#edit').hidden=!(local&&panels.includes('keys'))
+ $('#accounts').hidden=!(local||(panels.includes('ai')&&hasMultiAccount()))
+ $('#clip-btn').hidden=!!state.readOnly||(!local&&!state.clipboardEnabled)
+ $('#mixer-btn').hidden=!!state.readOnly
+ $('#pc').textContent=pc;$('#cpu').textContent=cpu+'%';$('#ram').textContent=ram+'%'
+ const net=state.hardware?.network
+ const nf=$('#net-foot')
+ if(nf){
+  if(net&&(net.rxMbps>=0.1||net.txMbps>=0.1)){nf.hidden=false;nf.textContent='↓'+net.rxMbps.toFixed(1)+' ↑'+net.txMbps.toFixed(1)+' Mbps'}
+  else nf.hidden=true
+ }
+ $('#clock').textContent=time(Date.now())
+ // Auto-switch page by active PC window when unlocked
+ if(state.autoSwitchEnabled&&!autoSwitchLock&&Number.isInteger(state.suggestedPage)&&state.suggestedPage!==lastAutoPage&&!dialog.open){
+  lastAutoPage=state.suggestedPage
+  if(state.pages[state.suggestedPage])page=state.suggestedPage
+ }
+ renderAgentBanner()
+ renderNowBar()
+ renderCards()
+ renderMonitor()
+ renderKeys()
+ syncTimerVisual()
+ checkAlerts(state)
+ if(local&&state.codexLogin){
+  const sig=JSON.stringify([state.codexLogin.status,state.codexLogin.message,state.codexLogin.addedId])
+  if(sig!==lastLoginSig){
+   const prev=lastLoginSig
+   lastLoginSig=sig
+   if(prev&&state.codexLogin.status==='done'&&state.codexLogin.addedId){
+    selectAccount('codex',state.codexLogin.addedId,false)
+    toast(state.codexLogin.message)
+   }else if(prev&&state.codexLogin.status==='error'&&state.codexLogin.message){
+    toast(state.codexLogin.message)
+   }
+  }
+ }
+ if(dialog.open&&panel.dataset.view==='accounts'){
+  if(!editingLabel)renderAccountsList()
+  renderCodexLoginBox()
+ }
+ if(dialog.open&&panel.dataset.view==='phone'){
+  renderDevicesList()
+ }
+ const stLabel=local
+  ?(state.restoreError?t('등록 확인 필요','checkReg'):state.phoneOnline?t('폰 연결됨','phoneConnected'):paired?t('폰 등록됨','phonePaired'):t('PC 온라인','pcOnline'))
+  :(state.readOnly?'보기 전용':t('PC 연결됨','pcConnected'))
+ status(true,stLabel)
+ icons()
+}
+function connectEvents(){
+ if(typeof EventSource==='undefined'||sse)return
+ try{
+  const es=new EventSource('/events')
+  sse=es
+  es.onopen=()=>{sseConnected=true}
+  es.onmessage=e=>{
+   sseConnected=true
+   try{applyState(JSON.parse(e.data))}catch{}
+  }
+  es.onerror=()=>{
+   sseConnected=false
+   try{es.close()}catch{}
+   if(sse===es)sse=null
+   update()
+  }
+ }catch{sse=null;sseConnected=false}
+}
 async function update(force=false){
  if(reading)return
  reading=true
  try{
-  state=await api('state',{force})
-  const {cards,cpu,ram,pc,local,paired}=state
-  $('#phone').hidden=!local
-  $('#edit').hidden=!(local&&panels.includes('keys'))
-  $('#accounts').hidden=!(local||(panels.includes('ai')&&hasMultiAccount()))
-  $('#pc').textContent=pc;$('#cpu').textContent=cpu+'%';$('#ram').textContent=ram+'%'
-  $('#clock').textContent=time(Date.now())
-  renderCards()
-  renderMonitor()
-  renderKeys()
-  if(local&&state.codexLogin){
-   const sig=JSON.stringify([state.codexLogin.status,state.codexLogin.message,state.codexLogin.addedId])
-   if(sig!==lastLoginSig){
-    const prev=lastLoginSig
-    lastLoginSig=sig
-    if(prev&&state.codexLogin.status==='done'&&state.codexLogin.addedId){
-     selectAccount('codex',state.codexLogin.addedId,false)
-     toast(state.codexLogin.message)
-    }else if(prev&&state.codexLogin.status==='error'&&state.codexLogin.message){
-     toast(state.codexLogin.message)
-    }
-   }
-  }
-  if(dialog.open&&panel.dataset.view==='accounts'){
-   if(!editingLabel)renderAccountsList()
-   renderCodexLoginBox()
-  }
-  status(true,local?(state.restoreError?t('등록 확인 필요','checkReg'):state.phoneOnline?t('폰 연결됨','phoneConnected'):paired?t('폰 등록됨','phonePaired'):t('PC 온라인','pcOnline')):t('PC 연결됨','pcConnected'))
-  icons()
-  const anyBusy=state.accountGroups?[...accountList('codex'),...accountList('agy')].some(a=>a.busy):cards.some(c=>c.busy)
+  const nextState=await api('state',{force})
+  applyState(nextState)
+  if(!sse&&!document.hidden)connectEvents()
+  const anyBusy=state.accountGroups?[...accountList('codex'),...accountList('agy')].some(a=>a.busy):state.cards.some(c=>c.busy)
   const waitSec=(state.refreshSec||300)<=30?15:30
   if(force&&!anyBusy)toast(t('최근 조회 후 '+waitSec+'초 뒤에 다시 시도하세요','cooldown').replace('{s}',String(waitSec)))
  }catch(e){status(false,e.message==='403'?t('QR 재연결 필요','qrNeeded'):t('연결 끊김','offline'));$('#updated').textContent=t('이전 값','stale')}
@@ -878,13 +1308,16 @@ function keyIconHtml(k){
  return '<img class="app-icon" src="/app-icon/'+encodeURIComponent(k)+(v?'?v='+v:'')+'" alt="" draggable="false">'
 }
 function renderKeys(){
- const {names,pages,actions}=state
+ const {names,pages,actions,gridSize}=state
  if(!Number.isInteger(page)||!pages[page])page=0
  const keys=pages[page]
+ const gSize=gridSize||keys.length||6
+ $('#keys').dataset.grid=String(gSize)
  $('#page').disabled=false
- $('#page span').textContent=pageName(names[page])
+ const isAuto=state.autoSwitchEnabled&&!autoSwitchLock&&state.suggestedPage===page
+ $('#page span').textContent=(isAuto?'⚡ ':'')+pageName(names[page])
  $('#page small').textContent=(page+1)+'/'+names.length
- const sig=lang+':'+keys.map(k=>{
+ const sig=lang+':'+gSize+':'+keys.map(k=>{
   const st=state.keyStyles?.[k]
   return k+':'+(actions[k]?.[0]||'')+':'+(st?.color||'')+':'+(st?.v||'')
  }).join('|')
@@ -892,24 +1325,39 @@ function renderKeys(){
   last=sig
   $('#keys').innerHTML=keys.map(k=>{
    const color=state.keyStyles?.[k]?.color||''
-   return '<button data-key="'+k+'"'+(color?' data-color="'+esc(color)+'"':'')+'>'+keyIconHtml(k)+'<span>'+esc(actionTitle(k,actions[k][0]))+'</span></button>'
+   return '<button data-key="'+k+'"'+(color?' data-color="'+esc(color)+'"':'')+(state.readOnly?' disabled':'')+'>'+keyIconHtml(k)+'<span>'+esc(actionTitle(k,actions[k][0]))+'</span></button>'
   }).join('')
   icons()
  }
 }
-function goToPage(index){
+function goToPage(index,manual=true){
  page=(index+state.pages.length)%state.pages.length
+ if(manual&&state.autoSwitchEnabled)lastAutoPage=state.suggestedPage
  try{localStorage.setItem('deck.page',page)}catch{}
  renderKeys()
- document.querySelectorAll('#keys button').forEach(b=>b.disabled=!online)
+ document.querySelectorAll('#keys button').forEach(b=>b.disabled=!online||!!state.readOnly)
  showMic()
+ syncTimerVisual()
 }
 $('#page').onclick=()=>{
  panel.dataset.view='page'
- panel.innerHTML='<h2>'+esc(t('바로가기 페이지','pagesTitle'))+'</h2><p>'+esc(t('버튼 위를 좌우로 쓸어 넘길 수도 있어요.','pagesSub'))+'</p><div class="pages">'+state.names.map((name,i)=>
+ const packs=state.presetPacks||[]
+ panel.innerHTML='<h2>'+esc(t('바로가기 페이지','pagesTitle'))+'</h2>'+
+  '<div class="auto-bar"><button type="button" id="toggle-autolock" aria-pressed="'+(!autoSwitchLock&&state.autoSwitchEnabled)+'"><i data-i="'+(autoSwitchLock?'lock':'unlock')+'"></i>'+(autoSwitchLock?'자동 전환 잠금됨':'활성 창 자동 전환 ON')+'</button>'+
+  (state.activeProcess?'<small>PC 창: '+esc(state.activeProcess)+'</small>':'')+'</div>'+
+  '<p>'+esc(t('버튼 위를 좌우로 쓸어 넘길 수도 있어요.','pagesSub'))+'</p><div class="pages">'+state.names.map((name,i)=>
   '<button type="button" data-page="'+i+'" aria-pressed="'+(page===i)+'">'+keyIconHtml(state.pages[i][0])+esc(pageName(name))+'</button>').join('')+'</div>'+
-  (state.local?'<div class="page-add-row"><input id="new-page-name" maxlength="16" placeholder="'+(lang==='en'?'New page name (e.g. Gaming)':'새 페이지 이름 (예: 게임 · 방송)')+'"><button type="button" id="add-page-btn"><i data-i="plus"></i>'+(lang==='en'?'Add Page':'페이지 추가')+'</button></div>':'')
- panel.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{goToPage(Number(b.dataset.page));dialog.close()})
+  (state.local?'<div class="page-add-row"><input id="new-page-name" maxlength="16" placeholder="'+(lang==='en'?'New page name (e.g. Gaming)':'새 페이지 이름 (예: 게임 · 방송)')+'"><button type="button" id="add-page-btn"><i data-i="plus"></i>'+(lang==='en'?'Add Page':'페이지 추가')+'</button></div>'+
+  (packs.length?'<div class="preset-section"><h3>1클릭 추천 프로필 팩</h3><div class="preset-list">'+packs.map(p=>'<button type="button" class="preset-card" data-pack="'+esc(p.id)+'"><b>'+esc(p.name)+'</b><small>'+esc(p.desc)+'</small></button>').join('')+'</div></div>':''):'')
+ panel.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{goToPage(Number(b.dataset.page),true);dialog.close()})
+ $('#toggle-autolock')?.addEventListener('click',()=>{
+  autoSwitchLock=!autoSwitchLock
+  try{localStorage.setItem('deck.autoLock',autoSwitchLock?'1':'0')}catch{}
+  lastAutoPage=null
+  renderKeys()
+  toast(autoSwitchLock?'현재 페이지로 고정했습니다':'활성 창 자동 프로필 전환을 켰습니다')
+  dialog.close()
+ })
  $('#add-page-btn')?.addEventListener('click',async()=>{
   const name=$('#new-page-name')?.value||''
   try{
@@ -917,10 +1365,21 @@ $('#page').onclick=()=>{
    const data=await r.json()
    if(!r.ok)return toast(data.error||t('저장 실패','saveFail'))
    await update()
-   goToPage(data.page)
+   goToPage(data.page,true)
    dialog.close()
    toast(lang==='en'?'Page added':'새 페이지를 추가했습니다')
   }catch{toast(t('저장 실패','saveFail'))}
+ })
+ panel.querySelectorAll('[data-pack]').forEach(btn=>btn.onclick=async()=>{
+  try{
+   const r=await fetch('/pages/preset',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({packId:btn.dataset.pack})})
+   const data=await r.json()
+   if(!r.ok)return toast(data.error||'추가 실패')
+   await update()
+   goToPage(data.page,true)
+   dialog.close()
+   toast('추천 프로필 팩 페이지를 추가했습니다')
+  }catch{toast('추가 실패')}
  })
  icons();dialog.showModal()
 }
@@ -939,11 +1398,18 @@ deck.addEventListener('touchend',e=>{
 deck.onclick=async e=>{
  if(Date.now()<ignoreUntil)return
  const key=e.target.closest('button')?.dataset.key
- if(!online||!key)return
+ if(!online||!key||state?.readOnly)return
+ haptic(16)
  if(key==='mic')return changeMic()
- try{const r=await api('run',{key,id:crypto.randomUUID()});toast(r.ok?state.actions[key][0]+' 실행 요청 완료':'PC 잠금 또는 설치 상태를 확인하세요')}
+ if(key==='mixer')return openMixerModal()
+ if(key==='timer'&&e.shiftKey)return openTimerModal()
+ try{const r=await api('run',{key,id:crypto.randomUUID()});toast(r.ok?(key==='timer'?'타이머 상태를 전환했습니다':state.actions[key][0]+' 실행 요청 완료'):'PC 잠금 또는 설치 상태를 확인하세요')}
  catch{toast('실행을 확인할 수 없습니다')}
 }
+deck.addEventListener('contextmenu',e=>{
+ const key=e.target.closest('button')?.dataset.key
+ if(key==='timer'){e.preventDefault();openTimerModal()}
+})
 function resizeImageToPng(file){
  return new Promise((resolve,reject)=>{
   const reader=new FileReader()
@@ -986,8 +1452,9 @@ function keyEventToHotkey(e){
 }
 $('#edit').onclick=()=>{
  panel.dataset.view='edit'
- const index=page,keys=state.pages[index].slice()
- let slot=0,catFilter='전체',editingCustomId=null
+ const index=page
+ let keys=state.pages[index].slice()
+ let slot=0,catFilter='전체',editingCustomId=null,dragFrom=null
  let customKind='url',customIcon=(state.customIcons||['globe'])[0],customColor='',customImage=null,clearImage=false
  let multiSteps=['code','terminal']
  const KIND_TABS=[
@@ -999,10 +1466,14 @@ $('#edit').onclick=()=>{
  ]
  const CATS=['전체','사용자','기본','개발','AI','미디어','웹','메신저','폴더','창 관리','설정']
  const COLORS=state.keyColors||['','red','orange','yellow','green','cyan','blue','purple']
+ const GRIDS=state.gridSizes||[6,8,12,15]
+ const curApps=(state.pageApps?.[index]||[]).join(', ')
  panel.innerHTML='<div class="edit-head"><h2>'+esc(pageName(state.names[index]))+' '+esc(t('버튼 편집','keysEditTitle'))+'</h2></div>'+
   '<div class="page-manage"><input id="page-rename-input" maxlength="16" value="'+esc(state.names[index])+'" aria-label="페이지 이름"><button type="button" id="page-rename-btn">'+(lang==='en'?'Rename':'이름 저장')+'</button>'+
   (state.pages.length>1?'<button type="button" id="page-del-btn" class="danger-btn">'+(lang==='en'?'Delete':'페이지 삭제')+'</button>':'')+'</div>'+
-  '<p>'+esc(t('바꿀 자리와 새 동작을 차례로 선택하세요.','keysEditSub'))+'</p><div id="slots"></div>'+
+  '<div class="grid-size-row"><span>'+(lang==='en'?'Grid':'그리드')+'</span>'+GRIDS.map(g=>'<button type="button" data-grid-size="'+g+'" aria-pressed="'+((state.gridSize||6)===g)+'">'+g+'칸</button>').join('')+'</div>'+
+  '<div class="page-manage"><input id="page-apps-input" maxlength="160" value="'+esc(curApps)+'" placeholder="자동 전환 PC 앱 (예: Code, Unity, obs64)"><button type="button" id="page-apps-btn">앱 연결</button></div>'+
+  '<div class="slot-bar"><p>'+esc(t('자리를 드래그하거나 ◀/▶로 순서를 바꾸고 동작을 선택하세요.','keysEditSub'))+'</p><div class="slot-move"><button type="button" id="slot-prev" title="앞으로">◀</button><button type="button" id="slot-next" title="뒤로">▶</button></div></div><div id="slots"></div>'+
   '<div class="cat-pills">'+CATS.map(c=>'<button type="button" data-cat="'+c+'" aria-pressed="'+(c===catFilter)+'">'+esc(c==='전체'?(lang==='en'?'All':'전체'):pageName(c))+'</button>').join('')+'</div>'+
   '<input id="query" aria-label="동작 검색" placeholder="'+esc(t('동작 이름 또는 분류 검색 (예: Steam, Netflix, Docker, 잠금)','searchPlaceholder'))+'" type="search"><div id="library"></div><button type="button" id="save">'+esc(t('저장','save'))+'</button>'+
   '<div class="custom-add"><div class="custom-head"><h3 id="custom-form-title">'+(lang==='en'?'Stream Deck Custom Key':'스트림덱 커스텀 버튼 만들기')+'</h3><button type="button" id="c-reset" hidden>'+(lang==='en'?'New':'새로 만들기')+'</button></div>'+
@@ -1085,7 +1556,7 @@ $('#edit').onclick=()=>{
  }
  function slots(){
   const acts=state.actions
-  $('#slots').innerHTML=keys.map((key,i)=>'<button type="button" aria-pressed="'+(slot===i)+'" data-slot="'+i+'">'+(i+1)+'. '+esc(actionTitle(key,acts[key]?.[0]||key))+'</button>').join('')
+  $('#slots').innerHTML=keys.map((key,i)=>'<button type="button" draggable="true" aria-pressed="'+(slot===i)+'" data-slot="'+i+'">'+(i+1)+'. '+esc(actionTitle(key,acts[key]?.[0]||key))+'</button>').join('')
  }
  function list(){
   const acts=state.actions
@@ -1127,6 +1598,53 @@ $('#edit').onclick=()=>{
  $('#slots').onclick=e=>{
   const btn=e.target.closest('[data-slot]')
   if(btn){slot=Number(btn.dataset.slot);slots();list()}
+ }
+ $('#slots').addEventListener('dragstart',e=>{
+  const btn=e.target.closest('[data-slot]')
+  if(!btn)return
+  dragFrom=Number(btn.dataset.slot)
+  btn.classList.add('dragging')
+ })
+ $('#slots').addEventListener('dragend',e=>{
+  e.target.closest('[data-slot]')?.classList.remove('dragging')
+  dragFrom=null
+ })
+ $('#slots').addEventListener('dragover',e=>{if(dragFrom!==null)e.preventDefault()})
+ $('#slots').addEventListener('drop',e=>{
+  e.preventDefault()
+  const target=e.target.closest('[data-slot]')
+  if(dragFrom===null||!target)return
+  const to=Number(target.dataset.slot)
+  if(to===dragFrom)return
+  const tmp=keys[dragFrom];keys[dragFrom]=keys[to];keys[to]=tmp
+  slot=to;dragFrom=null;slots();list()
+ })
+ $('#slot-prev').onclick=()=>{
+  if(slot<=0)return
+  const tmp=keys[slot-1];keys[slot-1]=keys[slot];keys[slot]=tmp;slot--;slots();list()
+ }
+ $('#slot-next').onclick=()=>{
+  if(slot>=keys.length-1)return
+  const tmp=keys[slot+1];keys[slot+1]=keys[slot];keys[slot]=tmp;slot++;slots();list()
+ }
+ panel.querySelectorAll('[data-grid-size]').forEach(btn=>btn.onclick=async()=>{
+  const size=Number(btn.dataset.gridSize)
+  try{
+   await api('grid',{size})
+   await update()
+   keys=state.pages[index].slice()
+   if(slot>=keys.length)slot=0
+   panel.querySelectorAll('[data-grid-size]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.gridSize)===size)))
+   slots();list();toast('그리드를 '+size+'칸으로 변경했습니다')
+  }catch{toast('그리드 변경 실패')}
+ })
+ $('#page-apps-btn').onclick=async()=>{
+  try{
+   const r=await api('pages/apps',{page:index,apps:$('#page-apps-input').value})
+   await update()
+   $('#page-apps-input').value=(r.apps||[]).join(', ')
+   toast('자동 전환 앱을 저장했습니다')
+  }catch{toast('저장 실패')}
  }
  $('#query').oninput=list
  $('#library').onclick=async e=>{
@@ -1205,22 +1723,63 @@ $('#edit').onclick=()=>{
   try{await api('keys',{keys,page:index});state.pages[index]=keys;last='';renderKeys();showMic();dialog.close();toast(t('저장했습니다','saved'))}catch{toast(t('저장 실패','saveFail'))}
  }
 }
+function renderDevicesList(){
+ const wrap=$('#dev-list')
+ if(!wrap||!state?.local)return
+ const devs=state.devices||[]
+ if(!devs.length){wrap.innerHTML='<p class="panel-sub">등록된 모바일 기기가 없습니다.</p>';return}
+ wrap.innerHTML='<div class="dev-items">'+devs.map(d=>'<div class="dev-row"><div class="dev-info"><span class="dev-dot'+(d.online?' on':'')+'"></span><b>'+esc(d.name)+'</b><small>'+(d.allowControl?'제어 허용':'보기 전용')+'</small></div>'+
+  '<div class="dev-acts"><button type="button" data-dev-ro="'+esc(d.id)+'" data-cur-ctrl="'+d.allowControl+'">'+(d.allowControl?'보기 전용':'제어 허용')+'</button>'+
+  '<button type="button" class="danger-btn" data-dev-rm="'+esc(d.id)+'">삭제</button></div></div>').join('')+'</div>'
+ wrap.querySelectorAll('[data-dev-ro]').forEach(b=>b.onclick=async()=>{
+  const allowControl=b.dataset.curCtrl!=='true'
+  try{await api('devices/update',{id:b.dataset.devRo,allowControl});await update();toast(allowControl?'PC 제어를 허용했습니다':'보기 전용으로 변경했습니다')}
+  catch{toast('변경 실패')}
+ })
+ wrap.querySelectorAll('[data-dev-rm]').forEach(b=>b.onclick=async()=>{
+  try{await api('devices/remove',{id:b.dataset.devRm});await update();toast('해당 기기 등록을 삭제했습니다')}
+  catch{toast('삭제 실패')}
+ })
+}
 $('#phone').onclick=()=>{
  panel.dataset.view='phone'
- const info=state.restoreError?'저장한 연결을 복구하지 못했어요. 새 QR로 다시 등록하세요.':state.waiting?'기존 PC 주소가 연결되기를 기다리고 있어요. 주소가 바뀌었다면 다시 등록하세요.':state.paired?'등록된 폰은 서버 재시작 후 같은 브라우저에서 자동 연결됩니다.':'QR을 한 번 스캔하면 이 PC가 폰을 기억합니다.'
- panel.innerHTML='<h2>스마트폰 연결</h2><p>'+info+'</p><p>신뢰하는 사설망에서만 사용하세요. 등록한 폰은 PC 제어와 마이크 음소거 해제가 가능합니다. 다른 폰을 등록하면 이전 등록은 해제됩니다.</p><select>'+state.ips.map(ip=>'<option>'+ip+'</option>').join('')+'</select><button id="make">2분간 유효한 QR 만들기</button><div id="scan"></div><button id="stop">폰 등록 삭제 및 접속 차단</button>'
- if(state.remote)$('select').value=state.remote.split(':')[0]
+ const info=state.restoreError?'저장한 연결을 복구하지 못했어요. 새 QR로 다시 등록하세요.':state.waiting?'기존 PC 주소가 연결되기를 기다리고 있어요. 주소가 바뀌었다면 다시 등록하세요.':state.paired?'등록된 기기는 서버 재시작 후 자동 연결됩니다 (최대 6대 동시 연결).':'QR을 한 번 스캔하면 이 PC가 기기를 기억합니다.'
+ panel.innerHTML='<h2>모바일 · 태블릿 연결</h2><p>'+info+'</p><p>신뢰하는 사설망에서만 사용하세요. 기기별로 제어 허용 또는 보기 전용을 설정할 수 있습니다.</p>'+
+  '<div class="phone-form"><select id="qr-ip">'+state.ips.map(ip=>'<option>'+ip+'</option>').join('')+'</select>'+
+  '<input id="qr-dev-name" maxlength="24" placeholder="기기 이름 (예: 갤럭시 Z 폴드, 아이패드)">'+
+  '<label class="paste-check"><input type="checkbox" id="qr-allow-ctrl" checked><span>이 기기에서 PC 제어 · 마이크 · 클립보드 허용</span></label></div>'+
+  '<button id="make">2분간 유효한 QR 만들기</button><div id="scan"></div>'+
+  '<h3>등록된 기기</h3><div id="dev-list"></div>'+
+  '<h3>연동 보안 옵션</h3><div class="dock-options">'+
+  '<button type="button" id="pref-clip" aria-pressed="'+state.clipboardEnabled+'">폰 클립보드 공유 '+(state.clipboardEnabled?'ON':'OFF')+'</button>'+
+  '<button type="button" id="pref-auto" aria-pressed="'+state.autoSwitchEnabled+'">활성 창 자동 전환 '+(state.autoSwitchEnabled?'ON':'OFF')+'</button></div>'+
+  '<button id="stop" class="danger-btn">모든 기기 삭제 및 접속 차단</button>'
+ if(state.remote)$('#qr-ip').value=state.remote.split(':')[0]
+ renderDevicesList()
  dialog.showModal()
+ update()
  $('#make').disabled=!state.ips.length
  $('#make').onclick=async()=>{
   try{
-   const data=await api('qr',{ip:$('select').value})
+   const data=await api('qr',{ip:$('#qr-ip').value,name:$('#qr-dev-name').value,allowControl:$('#qr-allow-ctrl').checked})
    $('#scan').innerHTML='<img alt="연결용 QR"><p>'+data.remote+' · 기본 카메라로 스캔하세요. 자체 서명 인증서로 인해 브라우저 경고가 표시될 수 있습니다. 주소가 다르면 중단하세요.</p>'
    $('#scan img').src=data.qr
   }catch{toast('네트워크 주소와 포트를 확인하세요')}
  }
+ $('#pref-clip').onclick=async()=>{
+  const next=!state.clipboardEnabled
+  await api('prefs',{clipboardEnabled:next});await update()
+  $('#pref-clip').setAttribute('aria-pressed',String(next))
+  $('#pref-clip').textContent='폰 클립보드 공유 '+(next?'ON':'OFF')
+ }
+ $('#pref-auto').onclick=async()=>{
+  const next=!state.autoSwitchEnabled
+  await api('prefs',{autoSwitchEnabled:next});await update()
+  $('#pref-auto').setAttribute('aria-pressed',String(next))
+  $('#pref-auto').textContent='활성 창 자동 전환 '+(next?'ON':'OFF')
+ }
  $('#stop').onclick=async()=>{
-  try{await api('stop');dialog.close();update();toast('폰 등록을 삭제했습니다')}
+  try{await api('stop');dialog.close();update();toast('모든 기기 등록을 삭제했습니다')}
   catch{toast('잠시 후 다시 시도하세요')}
  }
 }
@@ -1270,7 +1829,9 @@ async function start(){
   try{await api('pair',{ticket})}catch{toast('PC에서 새 QR을 만들어 주세요')}
  }
  await update()
- setInterval(()=>{if(!document.hidden)update()},2500)
- document.addEventListener('visibilitychange',()=>{if(!document.hidden){update();if(wakeEnabled)syncWakeLock(false)}})
+ connectEvents()
+ setInterval(()=>{if(!document.hidden&&!sseConnected)update()},2500)
+ setInterval(()=>{if(!document.hidden&&sseConnected)update()},12000)
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden){update();if(!sse)connectEvents();if(wakeEnabled)syncWakeLock(false)}})
 }
 start()

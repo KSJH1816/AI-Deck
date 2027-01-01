@@ -412,7 +412,7 @@ function broadcastState(){
     sseClients.delete(client)
    }
   }
- },60)
+ },15)
 }
 usage.onUpdate(broadcastState)
 
@@ -493,7 +493,7 @@ function handle(local){return async(req,res)=>{
      customShortcuts,
      icons
     }
-    return send(JSON.stringify(payload,null,2),200,'application/json',{'Content-Disposition':'attachment; filename="ai-deck-backup.aideck.json"'})
+    return send(JSON.stringify(payload,null,2),200,'application/json; charset=utf-8',{'Content-Disposition':'attachment; filename="ai-deck-backup.aideck.json"'})
    }
    const appIconMatch=pathOnly.match(/^\/app-icon\/([a-z0-9_]+)$/)
    if(appIconMatch){

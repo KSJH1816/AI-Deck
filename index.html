@@ -1,15 +1,17 @@
 <!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d12"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="/manifest.json"><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg"><title>AI Deck</title><link rel="stylesheet" href="/ui.css"><script defer src="/ui.js"></script></head>
 <body><main>
 <header><span class="logo"><i></i><i></i><i></i><i></i></span><strong>AI Deck</strong><button id="page" aria-label="바로가기 페이지 선택" disabled><i data-i="layout-grid"></i><span>기본</span><small>1/9</small></button><span id="status">연결 중</span><div class="space"></div><span id="clock"></span><button id="accounts" hidden aria-label="AI 계정 전환 및 관리" title="AI 계정 전환 및 관리"><i data-i="users"></i><span>계정</span></button><button id="theme" aria-label="화면 구성 및 테마"><i data-i="sliders-horizontal"></i><span>화면</span></button><button id="phone" hidden><i data-i="qr-code"></i>폰 연결</button>
+<button id="mixer-btn" aria-label="오디오 믹서" title="앱별 볼륨 믹서"><i data-i="volume-2"></i></button>
+<button id="clip-btn" aria-label="클립보드 공유" title="PC · 폰 클립보드 공유"><i data-i="clipboard"></i></button>
 <button id="mic" disabled aria-label="마이크 상태 확인 중"><i data-i="mic"></i><span>마이크</span></button>
 <button id="edit" hidden aria-label="버튼 편집" title="버튼 편집"><i data-i="settings-2"></i><span>버튼 편집</span></button>
 <button id="swap" aria-label="AI 카드를 위로" title="AI 카드를 위로"><i data-i="arrow-up-down"></i></button>
 <button id="refresh" aria-label="새로고침" title="새로고침"><i data-i="refresh-cw"></i></button>
 <button id="fullscreen" aria-label="전체화면" title="전체화면"><i data-i="maximize"></i><span>전체화면</span></button></header>
+<div id="agent-banner" hidden aria-live="polite"></div>
+<div id="now-bar" hidden></div>
 <div id="keys" aria-label="바로가기"></div>
 <div id="cards" aria-label="AI 잔여량"></div>
 <div id="monitor" aria-label="PC 리소스 및 온도" hidden></div>
-<footer><i data-i="monitor"></i><span id="pc"></span><div class="space"></div><small id="updated"></small><i data-i="cpu"></i>CPU <b id="cpu">–</b><i data-i="memory-stick"></i>RAM <b id="ram">–</b></footer>
-</main><dialog><form method="dialog"><button aria-label="닫기"><i data-i="x"></i></button></form><div id="panel"></div></dialog><output role="status"></output></body></html>
-
-
+<footer><i data-i="monitor"></i><span id="pc"></span><span id="net-foot" hidden></span><span id="bat-foot" hidden></span><div class="space"></div><small id="updated"></small><i data-i="cpu"></i>CPU <b id="cpu">–</b><i data-i="memory-stick"></i>RAM <b id="ram">–</b></footer>
+</main><div id="idle-overlay" hidden><div class="idle-clock">00:00</div><div class="idle-meta"></div><small>화면을 터치하면 돌아갑니다</small></div><dialog><form method="dialog"><button aria-label="닫기"><i data-i="x"></i></button></form><div id="panel"></div></dialog><output role="status"></output></body></html>

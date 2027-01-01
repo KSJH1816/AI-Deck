@@ -90,7 +90,7 @@ const PRESET_PACKS=[
   name:'개발자 풀스택 팩',
   desc:'VS Code, Cursor, 터미널, Docker, GitHub, 단축키, 포모도로까지 한 페이지에',
   apps:['Code','Cursor','wt','WindowsTerminal'],
-  keys:['code','cursorapp','terminal','docker','github','localhost','palette','build','debug','devtools','savekey','cliphist','vercel','supabase','timer']
+  keys:['code','cursorapp','terminal','docker','github','timer','localhost','palette','build','debug','devtools','savekey','cliphist','vercel','supabase']
  },
  {
   id:'creator-stream',
