@@ -1,8 +1,10 @@
 ; AI Deck Windows Installer (Inno Setup 6+)
 ; Build after running: powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -BundleNode
 #define MyAppName "AI Deck"
-#define MyAppVersion "1.0.0"
-#define MyAppPublisher "AI Deck Open Source"
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.1"
+#endif
+#define MyAppPublisher "KSJH1816 (AI Deck Open Source)"
 #define MyAppExeName "AI-Deck-Tray.exe"
 
 [Setup]
@@ -23,7 +25,6 @@ WizardStyle=modern
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
-Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"

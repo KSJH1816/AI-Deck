@@ -34,9 +34,39 @@ jobs:
         run: |
           powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -BundleNode
 
+      - name: Build Windows Installer (Setup.exe via Inno Setup)
+        shell: powershell
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $ver = $pkg.version
+          $iscc = @(
+            'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+            'C:\Program Files\Inno Setup 6\ISCC.exe'
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = @(
+              'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+              'C:\Program Files\Inno Setup 6\ISCC.exe'
+            ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "ISCC.exe not found" }
+          & $iscc "/DMyAppVersion=$ver" installer\ai-deck.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem dist\*.exe, dist\*.zip | Select-Object Name, Length
+
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: dist/AI-Deck-*.zip
+          body: |
+            ### Downloads (Windows 10/11 x64 — No Node.js Required)
+            - **Installer (`AI-Deck-Setup-*-x64.exe`)**: Recommended for most users. Installs to Start Menu, optional Desktop shortcut & Start with Windows.
+            - **Portable (`AI-Deck-*-win-x64-standalone.zip`)**: Extract anywhere and double-click `AI-Deck-Tray.exe`.
+            - **Open-Source Code**: Attached automatically below (`Source code`).
+
+            > **Note**: Unsigned open-source build — if Windows SmartScreen appears on first launch, click **More info → Run anyway**, or inspect the source and build locally with `AI-Deck.cmd`.
+          files: |
+            dist/AI-Deck-Setup-*.exe
+            dist/AI-Deck-*.zip

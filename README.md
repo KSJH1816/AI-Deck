@@ -1,8 +1,23 @@
 # AI Deck
 
+[![Downloads](https://img.shields.io/github/downloads/KSJH1816/AI-Deck/total?style=for-the-badge&logo=github&label=Downloads&color=22c55e)](https://github.com/KSJH1816/AI-Deck/releases)
+[![Latest Release](https://img.shields.io/github/v/release/KSJH1816/AI-Deck?style=for-the-badge&label=Release&color=3b82f6)](https://github.com/KSJH1816/AI-Deck/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/KSJH1816/AI-Deck/ci.yml?style=for-the-badge&label=CI)](https://github.com/KSJH1816/AI-Deck/actions)
+[![License: MIT](https://img.shields.io/github/license/KSJH1816/AI-Deck?style=for-the-badge&color=a855f7)](LICENSE)
+
 **Local AI quota monitor, real-time PC hardware & temperature monitor, and one-tap Stream Deck-style shortcut controller** — built for docked phones, foldables (Z Fold cover & unfolded), tablets, and desktop browsers over your private LAN.
 
-[한국어 상세 가이드 (Korean Docs)](docx/README.md) · [Feature Roadmap](docx/FEATURES.md) · [Security Model](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+[Download Windows Installer (.exe) / Portable (.zip)](https://github.com/KSJH1816/AI-Deck/releases/latest) · [한국어 상세 가이드 (Korean Docs)](docx/README.md) · [Feature Roadmap](docx/FEATURES.md) · [Security Model](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+
+---
+
+## Download vs. Open-Source
+
+| Option | Best For | How to Start |
+|---|---|---|
+| **[Windows Installer (`AI-Deck-Setup-x64.exe`)](https://github.com/KSJH1816/AI-Deck/releases/latest)** | General users (No Node.js needed) | Download `.exe` → Install → Runs in Windows Tray |
+| **[Standalone Portable (`win-x64-standalone.zip`)](https://github.com/KSJH1816/AI-Deck/releases/latest)** | No-install / Portable users | Extract ZIP → Double-click `AI-Deck-Tray.exe` |
+| **Open-Source (`git clone`)** | Developers / Customizers | Clone repo → `npm ci --omit=dev` → `AI-Deck.cmd` |
 
 ---
 
