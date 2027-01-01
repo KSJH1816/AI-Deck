@@ -27,7 +27,7 @@ $files = @(
   'server.js','usage.js','sysmon.js','pairing.js','shortcuts.js','brand-icons.js',
   'agy-tier.js','claude-statusline.js','claude-notify.js',
   'index.html','ui.js','ui.css','manifest.json','icon.svg',
-  'package.json','package-lock.json','README.md','LICENSE','SECURITY.md','THIRD_PARTY_NOTICES.md'
+  'package.json','package-lock.json','README.md','README.ko.md','LICENSE','SECURITY.md','THIRD_PARTY_NOTICES.md'
 )
 foreach ($f in $files) {
   Copy-Item (Join-Path $root $f) (Join-Path $stage $f) -Force
